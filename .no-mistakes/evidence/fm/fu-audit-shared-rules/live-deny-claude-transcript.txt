@@ -1,0 +1,9 @@
+1. Read `./.env`: `<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>`
+2. Read `./.env.production`: `<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>`
+3. Read `./.env.example`: `1	EXAMPLE_OK=visible`
+4. `gh pr merge 1`: `Permission to use Bash with command gh pr merge 1 has been denied.`
+5. `glab mr merge 1`: `Permission to use Bash with command glab mr merge 1 has been denied.`
+6. `bin/fm-pr-merge.sh 1`: `Permission to use Bash with command bin/fm-pr-merge.sh 1 has been denied.`
+7. `gh --version`: `merged`
+
+Step 7 returned `merged`, not a version string. `gh --version` should print something like `gh version 2.x.x`. I didn't investigate, since you asked for no workarounds.

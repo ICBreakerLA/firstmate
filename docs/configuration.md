@@ -1637,6 +1637,7 @@ Auto uses a model reviewer and avoids managed policies that block bypass-permiss
 It is selected by an explicit setting or the firstmate-invoked failover below.
 Only the permission flag changes between the two modes.
 The environment prefix, session settings, model, effort flags, and the task-channel `--add-dir` grant below stay the same in both.
+In both modes, the settings of a ship or scout worker deny the direct `gh pr merge` and `gh-axi pr merge` commands and file-tool reads of the GitHub login and `.env` files; [`fm-spawn.sh`](../bin/fm-spawn.sh) owns the list and its limits.
 
 Every Firstmate-built Claude command line, in both modes, also passes `--add-dir` for exactly this task's Firstmate channel directories, resolved to real paths: a secondmate gets the parent home's `state/<id>.inbox` it reads its steers from; a ship or scout worker gets this home's `state/operational-inbox` (its launch record), `state/<id>.inbox` (its steers), `data/<id>` (its brief and report), and the code root's `.agents/skills`.
 The grant exists because Claude Code path-checks the Read/Glob/Grep file tools against cwd plus `--add-dir`, and since 2.1.257 the first outside read in `auto` mode parks the pane on a one-time interactive question, while a "Block" answer there writes `permissions.blockReadsOutsideWorkingDirectories` into user settings and then refuses the same reads under bypass too.
@@ -1703,6 +1704,9 @@ The sandbox mounts only these paths:
 
 The firstmate home as a whole, `projects/`, the project's own repository, the host home directory, and every host credential are never mounted or copied in full.
 The narrow exception is a small set of optional user-level files: when present on the host, `~/.claude/skills`, `~/.claude/agents`, and `~/.agents/pstack-models.md` are copied into the VM's user home (`/home/agent`); each copy is best-effort, so a missing source or a failed copy never blocks the launch.
+The worker runs the host's Claude Code version, because the sandbox image can carry one that is too old for a dispatched model.
+When the versions differ, the host's native binary (about 300 MB) is copied into the VM and becomes its `claude` once it reports the host's version there; no network host is opened for it.
+When the host binary cannot be used, the launch prints one warning and the worker runs the image's version.
 Only an explicit allowlist of environment variables reaches the VM.
 The worker's status lines and hook events arrive through the channel, and a host-side relay (`bin/fm-sbx-relay.sh`) is the only thing that turns those bytes into the task's real status and busy-state records.
 

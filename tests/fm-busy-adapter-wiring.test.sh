@@ -646,10 +646,7 @@ test_claude_hooks_semantic_lifecycle() {
   state="$HOME_DIR/state"
   settings="$WT_DIR/.claude/settings.local.json"
   assert_present "$settings" "claude spawn did not write hook settings"
-  jq -e . "$settings" >/dev/null || fail "claude hook settings are not valid JSON"
-  for ev in UserPromptSubmit Stop StopFailure SessionEnd; do
-    jq -e ".hooks[\"$ev\"]" "$settings" >/dev/null || fail "claude hook settings lack $ev"
-  done
+  assert_claude_worker_settings "$settings"
 
   out=$(classify claude "$id" "$state")
   [ "$out" = "busy fm-spawn" ] || fail "seed after spawn must be 'busy fm-spawn', got '$out'"
@@ -992,6 +989,8 @@ test_secondmate_claude_spawn_arms_busy_for_the_stall_gate() {
   launch=$(cat "$case_dir/launch.log")
   assert_present "$state/$id.busy-state" "claude secondmate spawn did not arm the busy contract"
   assert_present "$settings" "claude secondmate spawn did not write hook settings"
+  jq -e '.hooks.UserPromptSubmit and (has("permissions") | not)' "$settings" >/dev/null \
+    || fail "claude secondmate settings must keep their hooks and hold no worker deny rules: $(cat "$settings")"
   assert_contains "$launch" "--settings '$settings'" \
     "claude secondmate launch did not pass the state settings file"
   [ ! -e "$sm/.claude/settings.local.json" ] \

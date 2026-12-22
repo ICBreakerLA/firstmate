@@ -1052,6 +1052,17 @@ assert_present() {
   [ -e "$1" ] || fail "$2"
 }
 
+# assert_claude_worker_settings <settings-file>: a Claude ship's or scout's
+# settings are valid JSON that holds the whole worker deny list and every
+# busy-state hook.
+assert_claude_worker_settings() {
+  jq -e '
+    ((["Bash(gh pr merge:*)", "Bash(gh-axi pr merge:*)", "Read(~/.config/gh/hosts.yml)",
+       "Read(**/.env)", "Read(**/.env.local)"] - .permissions.deny) == [])
+    and ((["UserPromptSubmit", "Stop", "StopFailure", "SessionEnd"] - (.hooks | keys)) == [])
+  ' "$1" >/dev/null || fail "claude worker settings must be valid JSON with the deny list and the hooks: $(cat "$1")"
+}
+
 # fm_test_base_path_sans <base_path> <tool...>: returns the path to a single
 # curated directory that resolves every tool <base_path> would have resolved,
 # except the named ones. Some hosts have real system binaries (node, orca,

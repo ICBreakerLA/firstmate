@@ -336,6 +336,59 @@ fm_sbx_fork_secret() {
   sbx secret set github --sandbox "$name" --command "tr -d '[:space:]' <$(printf '%q' "$file")" </dev/null >/dev/null 2>&1
 }
 
+# fm_sbx_host_claude <name> <vm-user-home>
+# Run the sandbox's worker on the host's Claude Code version: the image can carry
+# a release older than the models the fleet dispatches need. The host's native
+# binary is copied into the VM as the VM user's own install, and the image's
+# `claude` link is moved onto it only after the copy reports the host's version
+# there, so every failure leaves the image's version in place. Nothing is
+# downloaded and no network host is opened.
+# A failure prints one warning; it never stops the launch.
+fm_sbx_host_claude() {
+  local name=$1 home=$2 bin ver='' why='' link versions
+  link="$home/.local/bin/claude"
+  versions="$home/.local/share/claude/versions"
+  bin=$(command -v claude 2>/dev/null || true)
+  if [ -n "$bin" ]; then
+    bin=$(readlink -f "$bin" 2>/dev/null || printf '%s' "$bin")
+    ver=$(_fm_sbx_claude_version "$bin")
+  fi
+  # shellcheck disable=SC2016 # the positional parameters expand in the VM shell
+  if [ -z "$bin" ]; then
+    why="claude is not on the host's PATH"
+  elif [ -z "$ver" ]; then
+    why="the host claude reports no version"
+  elif [ "$(_fm_sbx_claude_version claude "$name")" = "$ver" ]; then
+    return 0
+  elif [ "$(head -c 2 "$bin" 2>/dev/null | tr -d '\0')" = '#!' ]; then
+    why="the host claude $ver is a script, not a native binary"
+  elif ! sbx exec "$name" sh -c '[ "$(command -v claude)" = "$1" ]' sh "$link" >/dev/null 2>&1; then
+    why="the image does not start claude from $link"
+  elif ! sbx cp "$bin" "$name:/tmp/fm-claude" >/dev/null 2>&1; then
+    why="the host claude $ver could not be copied in"
+  elif ! sbx exec -u root "$name" sh -c 'mkdir -p "$1" && chown --reference="$1" /tmp/fm-claude &&
+    chmod 755 /tmp/fm-claude && mv -f /tmp/fm-claude "$1/$2"' sh "$versions" "$ver" >/dev/null 2>&1; then
+    why="the host claude $ver could not be installed"
+  elif [ "$(_fm_sbx_claude_version "$versions/$ver" "$name")" != "$ver" ]; then
+    why="the host claude $ver does not run there"
+  elif ! sbx exec "$name" ln -sfn "$versions/$ver" "$link" >/dev/null 2>&1; then
+    why="the host claude $ver could not be put on the PATH"
+  else
+    return 0
+  fi
+  [ -z "$ver" ] || sbx exec -u root "$name" rm -f /tmp/fm-claude "$versions/$ver" >/dev/null 2>&1 || true
+  echo "warning: $name runs the sandbox image's Claude Code version instead of the host's, which may be too old for the dispatched model: $why" >&2
+}
+
+# _fm_sbx_claude_version <binary> [<sandbox>]: the version (2.1.354) a claude
+# binary reports, on the host or (with a sandbox) inside it; empty when it does
+# not run.
+_fm_sbx_claude_version() {
+  local bin=$1 name=${2:-} out
+  if [ -n "$name" ]; then out=$(sbx exec "$name" "$bin" --version 2>/dev/null) || return 0; else out=$("$bin" --version 2>/dev/null) || return 0; fi
+  printf '%s\n' "$out" | awk '/^[0-9]+\.[0-9]+\.[0-9]+[^ ]* \(Claude Code\)/ {print $1; exit}'
+}
+
 # fm_sbx_lint_tools <name> <code-root>
 # Give a sandboxed ship's pipeline the lint tools it cannot download: the host's
 # ShellCheck and actionlint, each only when it reports exactly the version the

@@ -6697,6 +6697,12 @@ BUSY_GEN=
     # (https://code.claude.com/docs/en/hooks) and keeps any key
     # the flag omits (https://code.claude.com/docs/en/cli-reference), so the
     # home's tracked Stop guard and its settings.local.json both stay.
+    # Every ship and scout worker, sandboxed or not, is denied the direct pull
+    # request merge commands and file-tool reads of the GitHub login and .env
+    # files; a secondmate may merge with approval, so its settings never carry
+    # this. Deny rules hold in every permission mode, bypass included, but they
+    # match the direct forms only and are not a complete barrier.
+    worker_permissions_json='"permissions":{"deny":["Bash(gh pr merge:*)","Bash(gh-axi pr merge:*)","Read(~/.config/gh/hosts.yml)","Read(**/.env)","Read(**/.env.local)"]}'
     if [ "$SBX_ACTIVE" -eq 1 ]; then
       # A sandboxed worker runs against its standalone clone and cannot reach
       # the busy-state writer, so its hooks append the event NAME to the
@@ -6719,7 +6725,7 @@ BUSY_GEN=
       j_stopfail=$(sbx_event_hook stop-failure)
       j_sessionend=$(sbx_event_hook session-end)
       cat >"$SBX_CLONE/.claude/settings.local.json" <<EOF
-{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"$j_submit"}]}],"Stop":[{"hooks":[{"type":"command","command":"$j_stop"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"$j_stopfail"}]}],"SessionEnd":[{"hooks":[{"type":"command","command":"$j_sessionend"}]}]}}
+{$worker_permissions_json,"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"$j_submit"}]}],"Stop":[{"hooks":[{"type":"command","command":"$j_stop"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"$j_stopfail"}]}],"SessionEnd":[{"hooks":[{"type":"command","command":"$j_sessionend"}]}]}}
 EOF
       "$FM_ROOT/bin/fm-sbx-bridge.sh" exclude "$SBX_CLONE" .claude/settings.local.json
     else
@@ -6754,7 +6760,7 @@ EOF
         printf '{%s%s}\n' "$session_keys" "$hooks_json" >"$STATE_REAL/$ID.claude-settings.json"
       else
         mkdir -p "$WT/.claude"
-        printf '{%s}\n' "$hooks_json" >"$WT/.claude/settings.local.json"
+        printf '{%s,%s}\n' "$worker_permissions_json" "$hooks_json" >"$WT/.claude/settings.local.json"
         exclude_path '.claude/settings.local.json'
       fi
     fi

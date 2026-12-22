@@ -93,6 +93,7 @@ test_sbx_rewrites_the_launch_and_records_the_sandbox() {
   assert_present "$HOME_DIR/state/sbx-on.sbx" "the channel exists"
   assert_present "$HOME_DIR/state/sbx-on.sbx-clone/.claude/settings.local.json" "the clone carries the channel hooks"
   assert_contains "$(cat "$HOME_DIR/state/sbx-on.sbx-clone/.claude/settings.local.json")" "sbx-on.sbx/events" "hooks write the channel"
+  assert_claude_worker_settings "$HOME_DIR/state/sbx-on.sbx-clone/.claude/settings.local.json"
   pass "sbx launches through the wrapper with a clone, a channel, and a sandbox record"
 }
 
@@ -104,6 +105,7 @@ test_a_scout_is_sandboxed_without_the_pipeline() {
   expect_code 0 "$rc" "a scout should spawn: $out"
   assert_grep "--kind scout" "$CASE/launch.log" "a scout is told it is one"
   assert_no_grep "--nm" "$CASE/launch.log" "a scout has no pipeline"
+  assert_claude_worker_settings "$HOME_DIR/state/sbx-scout.sbx-clone/.claude/settings.local.json"
   pass "a scout runs sandboxed without fetch-back or the pipeline"
 }
 

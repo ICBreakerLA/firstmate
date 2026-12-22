@@ -6697,12 +6697,13 @@ BUSY_GEN=
     # (https://code.claude.com/docs/en/hooks) and keeps any key
     # the flag omits (https://code.claude.com/docs/en/cli-reference), so the
     # home's tracked Stop guard and its settings.local.json both stay.
-    # Every ship and scout worker, sandboxed or not, is denied the direct pull
-    # request merge commands and file-tool reads of the GitHub login and .env
+    # Every ship and scout worker, sandboxed or not, is denied the direct gh,
+    # gh-axi and glab merge commands, Firstmate's fm-pr-merge.sh and
+    # fm-merge-local.sh, and file-tool reads of the GitHub login and .env
     # files; a secondmate may merge with approval, so its settings never carry
     # this. Deny rules hold in every permission mode, bypass included, but they
     # match the direct forms only and are not a complete barrier.
-    worker_permissions_json='"permissions":{"deny":["Bash(gh pr merge:*)","Bash(gh-axi pr merge:*)","Read(~/.config/gh/hosts.yml)","Read(**/.env)","Read(**/.env.local)"]}'
+    worker_permissions_json='"permissions":{"deny":["Bash(gh pr merge:*)","Bash(gh-axi pr merge:*)","Read(~/.config/gh/hosts.yml)","Bash(glab mr merge:*)","Bash(bin/fm-pr-merge.sh:*)","Bash(bin/fm-merge-local.sh:*)","Read(**/.env)","Read(**/.env.local)","Read(**/.env.production)","Read(**/.env.development)","Read(~/**/.env)","Read(~/**/.env.local)"]}'
     if [ "$SBX_ACTIVE" -eq 1 ]; then
       # A sandboxed worker runs against its standalone clone and cannot reach
       # the busy-state writer, so its hooks append the event NAME to the

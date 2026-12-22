@@ -1058,7 +1058,9 @@ assert_present() {
 assert_claude_worker_settings() {
   jq -e '
     ((["Bash(gh pr merge:*)", "Bash(gh-axi pr merge:*)", "Read(~/.config/gh/hosts.yml)",
-       "Read(**/.env)", "Read(**/.env.local)"] - .permissions.deny) == [])
+       "Bash(glab mr merge:*)", "Bash(bin/fm-pr-merge.sh:*)", "Bash(bin/fm-merge-local.sh:*)",
+       "Read(**/.env)", "Read(**/.env.local)", "Read(**/.env.production)",
+       "Read(**/.env.development)", "Read(~/**/.env)", "Read(~/**/.env.local)"] - .permissions.deny) == [])
     and ((["UserPromptSubmit", "Stop", "StopFailure", "SessionEnd"] - (.hooks | keys)) == [])
   ' "$1" >/dev/null || fail "claude worker settings must be valid JSON with the deny list and the hooks: $(cat "$1")"
 }

@@ -145,7 +145,7 @@ No paid runner provisioning is part of this layout; more partitions and slices o
 The longer-term performance objective remains a complete green run under fifteen minutes including start delay, but one serial script already measures above that on its own.
 That script, `tests/fm-remote-secondmate-lifecycle-e2e.test.sh`, is one sequential fixture lifecycle rather than independently invocable cases, so splitting it would re-run provision, seed, and launch per file and change how the lifecycle is asserted.
 The immediate packing target is the runner's modeled script budget, not a claim that more shards alone can make an indivisible script faster.
-The layout uses long-lived Linux jobs for nineteen serial shards, two parallel lanes (each running four scripts at a time, the bound proven in [fm-test-isolation-proof.md](fm-test-isolation-proof.md)), Herdr, and eight lint partitions, plus short checks and macOS; insufficient shared account capacity can erase the packing gain.
+The layout uses long-lived Linux jobs for nineteen serial shards, two parallel lanes (each running four scripts at a time, the bound proven in [fm-test-isolation-proof.md](fm-test-isolation-proof.md)), Herdr, herdr-core, and eight lint partitions, plus short checks and macOS; insufficient shared account capacity can erase the packing gain.
 Compare complete before/after runs, preserve cancelled and partial-run evidence, and measure a representative normal-run sample before claiming a P95 improvement.
 The workflow retains per-PR supersession and keeps only the newest of close main pushes' runs, without changing the compliance workflow's event semantics.
 

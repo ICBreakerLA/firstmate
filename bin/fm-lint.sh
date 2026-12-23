@@ -1232,8 +1232,8 @@ fi
 # Host-wide slots. One run is bounded (JOBS workers, ROOT_MEMORY_KIB each), but
 # concurrent runs from different checkouts add up, so a full local run first
 # takes one of FM_LINT_HOST_SLOTS flock slots shared by every checkout of this
-# user. Inert on CI (GITHUB_ACTIONS or CI = true, one partition per runner) and
-# with FM_LINT_HOST_SLOTS=0. Explicit-path runs take a slot too: their memory is
+# user. The header owns when the guard is inert; an empty target set starts no
+# ShellCheck, so it takes no slot. Explicit-path runs take one: their memory is
 # the same. The slot is the open descriptor 9, so every exit path, including
 # SIGKILL, releases it with the process and no stale lock can remain.
 HOST_SLOTS=${FM_LINT_HOST_SLOTS:-1}

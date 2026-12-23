@@ -287,6 +287,16 @@ test_changed_runner_surfaces_select_their_family() {
     *tests/fm-brief.test.sh*) ;;
     *) fail "documentation surface change did not select its curated family: $listed" ;;
   esac
+  git -C "$repo" add .
+  git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -qm doc-change
+
+  # The committed timings decide lane composition, so they select the runner test.
+  printf 'path\tduration_ms\n' >"$repo/tests/fm-test-ci-timings.tsv"
+  listed=$(cd "$repo" && bin/fm-test-run.sh --list --changed --base HEAD | LC_ALL=C sort)
+  case "$listed" in
+    *tests/fm-test-run.test.sh*) ;;
+    *) fail "CI timings change did not select the runner contract test: $listed" ;;
+  esac
 
   rm -rf "$tmp"
   pass "runner and its documentation surfaces select their curated family, not just their contract owners"
@@ -1037,12 +1047,22 @@ test_tern_family_selection() {
 test_list_scheduled_proven_isolated_uses_serial_weights() {
   local tmp
   tmp=$(fm_test_tmproot fm-test-run-proven-schedule)
-  "$RUNNER" --list --proven-isolated | LC_ALL=C sort >"$tmp/expected"
+  "$RUNNER" --list --proven-isolated >"$tmp/members" \
+    || fail "--list --proven-isolated failed"
+  awk -F '\t' '
+    NR == FNR {
+      if (NF >= 2 && $1 !~ /^#/ && $1 != "path" && $2 ~ /^[0-9]+$/) hint[$1] = $2 + 0
+      next
+    }
+    NF { print hint[$1] + 0 "\t" $1 }
+  ' "$ROOT/tests/fm-test-ci-timings.tsv" "$tmp/members" \
+    | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr -k2,2 \
+    | awk -F '\t' '{ print $2 }' >"$tmp/expected"
   "$RUNNER" --list-scheduled --proven-isolated >"$tmp/actual" \
     || fail "--list-scheduled --proven-isolated failed"
   cmp -s "$tmp/expected" "$tmp/actual" \
-    || fail "proven-isolated scheduling must break serial-default ties by path"
-  pass "proven-isolated scheduling ignores parallel hints"
+    || fail "proven-isolated scheduling must use committed duration weights, longest first"
+  pass "proven-isolated scheduling uses committed CI duration weights"
 }
 
 test_list_scheduled_non_lane_selections_use_serial_weights() {
@@ -1059,6 +1079,7 @@ test_list_scheduled_non_lane_selections_use_serial_weights() {
   repo="$tmp/repo"
   mkdir -p "$repo/bin" "$repo/tests"
   cp "$RUNNER" "$repo/bin/fm-test-run.sh"
+  cp "$ROOT/tests/fm-test-ci-timings.tsv" "$repo/tests/fm-test-ci-timings.tsv"
   for script in "${scripts[@]}"; do
     printf '#!/usr/bin/env bash\nexit 0\n' >"$repo/$script"
     chmod +x "$repo/$script"
@@ -1070,11 +1091,11 @@ test_list_scheduled_non_lane_selections_use_serial_weights() {
     printf '\n' >>"$repo/$script"
   done
   printf '%s\n' \
+    tests/fm-captain-hold-lifecycle.test.sh \
+    tests/fm-lint.test.sh \
     tests/fm-kimi-harness.test.sh \
     tests/fm-muse-harness.test.sh \
     tests/fm-brief.test.sh \
-    tests/fm-captain-hold-lifecycle.test.sh \
-    tests/fm-lint.test.sh \
     tests/fm-operational-input.test.sh >"$tmp/expected"
   for selection in family all changed scripts; do
     case "$selection" in
@@ -1086,9 +1107,9 @@ test_list_scheduled_non_lane_selections_use_serial_weights() {
     "$repo/bin/fm-test-run.sh" --list-scheduled "$@" >"$tmp/actual" \
       || fail "--list-scheduled $selection failed"
     cmp -s "$tmp/expected" "$tmp/actual" \
-      || fail "$selection scheduling must use serial hints and path-ordered default ties"
+      || fail "$selection scheduling must use committed duration weights, longest first"
   done
-  pass "family, all, changed, and script selections ignore parallel hints"
+  pass "family, all, changed, and script selections use committed CI duration weights"
 }
 
 test_portable_shard_union_and_coverage_guard() {
@@ -1229,14 +1250,32 @@ test_portable_serial_hint_coverage_is_reported_and_bounded() {
   budget=$(printf '%s\n' "$out" | sed -n 's/.*serial_budget_ms=\([0-9][0-9]*\).*/\1/p')
   [ -n "$max" ] && [ -n "$budget" ] \
     || fail "coverage summary must carry serial packing and budget: $out"
-  [ "$budget" -eq 1200000 ] || fail "packing must leave ten minutes of the normal CI tier"
-  [ "$max" -gt 0 ] && [ "$max" -le "$budget" ] \
-    || fail "largest serial shard packs ${max}ms above the ${budget}ms target"
-  pass "coverage guard bounds the unmeasured share and serial packing within twenty minutes"
+  # One whole script may exceed the target alone in its shard; the boundary test
+  # below proves the guard refuses every other overflow.
+  [ "$budget" -eq 900000 ] || fail "packing target must be fifteen minutes, got $budget"
+  [ "$max" -gt 0 ] || fail "largest serial shard packed ${max}ms"
+  pass "coverage guard bounds the unmeasured share and serial packing within fifteen minutes"
+}
+
+write_fixture_timings() {  # <repo> <triage-ms> [second-script] [second-ms]
+  local repo=$1 triage_ms=$2 second=${3:-} second_ms=${4:-1}
+  local script
+  {
+    printf 'path\tduration_ms\n'
+    while IFS= read -r script; do
+      if [ "$script" = "tests/fm-watch-triage.test.sh" ]; then
+        printf '%s\t%s\n' "$script" "$triage_ms"
+      elif [ -n "$second" ] && [ "$script" = "$second" ]; then
+        printf '%s\t%s\n' "$script" "$second_ms"
+      else
+        printf '%s\t1\n' "$script"
+      fi
+    done < <("$RUNNER" --list --all)
+  } >"$repo/tests/fm-test-ci-timings.tsv"
 }
 
 test_portable_serial_packing_budget_boundary() {
-  local tmp repo script weight out rc
+  local tmp repo script out rc
   tmp=$(fm_test_tmproot fm-test-run-packing-boundary)
   repo="$tmp/repo"
   mkdir -p "$repo/bin" "$repo/tests"
@@ -1246,56 +1285,61 @@ test_portable_serial_packing_budget_boundary() {
   while IFS= read -r script; do
     printf '#!/usr/bin/env bash\nexit 0\n' >"$repo/$script"
   done < <("$RUNNER" --list --all)
-
-  for weight in 1200000 1200001; do
-    cp "$RUNNER" "$repo/bin/fm-test-run.sh"
-    python3 - "$repo/bin/fm-test-run.sh" "$weight" <<'PY' \
-      || fail "could not seed the fixture's measured timing input"
+  cp "$RUNNER" "$repo/bin/fm-test-run.sh"
+  # The boundary is about one unsplit script filling a shard, so drop its slice
+  # row; the split table is the only place its path is followed by a count.
+  python3 - "$repo/bin/fm-test-run.sh" <<'PY' || fail "could not unsplit the fixture's boundary script"
 from pathlib import Path
 import re, sys
 runner = Path(sys.argv[1])
-weight = sys.argv[2]
-text = runner.read_text()
-# The boundary is about one unsplit script filling a shard, so drop the slice
-# row first; the weight row is the only line with a millisecond-sized number.
-text = re.sub(r"(?m)^tests/fm-watch-triage\.test\.sh [0-9]{1,2}\n", "", text)
-scripts = sorted(
-    f"tests/{path.name}" for path in (runner.parent.parent / "tests").glob("*.test.sh")
-)
-if "tests/fm-watch-triage.test.sh" not in scripts:
-    sys.exit("fixture inventory lost tests/fm-watch-triage.test.sh")
-# Longest real serial member stays at the budget boundary; every other script
-# gets 1ms so longest-processing-time packing cannot fill that shard.
-lines = [
-    f"{script} {weight if script == 'tests/fm-watch-triage.test.sh' else '1'}"
-    for script in scripts
-]
-table = "\n".join(lines)
-new, n = re.subn(
-    r"(portable_serial_weight_hints\(\) \{\n  cat <<'EOF'\n).*?(\nEOF\n)",
-    lambda match: match.group(1) + table + match.group(2),
-    text,
-    count=1,
-    flags=re.S,
-)
+new, n = re.subn(r"(?m)^tests/fm-watch-triage\.test\.sh [0-9]+\n", "", runner.read_text())
 if n != 1:
-    sys.exit("serial hint table not found")
+    sys.exit("slice row not found")
 runner.write_text(new)
 PY
-    out=$(bash "$repo/bin/fm-test-run.sh" --check-coverage 2>&1) && rc=0 || rc=$?
-    if [ "$weight" -eq 1200000 ]; then
-      expect_code 0 "$rc" "packing exactly at the budget must be accepted"
-      assert_contains "$out" "FM_TEST_COVERAGE ok" "boundary coverage did not pass"
-      assert_contains "$out" "serial_max_ms=1200000" "fixture did not pack exactly at the budget"
-      assert_contains "$out" "serial_budget_ms=1200000" "fixture changed the packing budget"
-    else
-      expect_code 1 "$rc" "packing one millisecond above the budget must be refused"
-      assert_contains "$out" "largest portable serial shard packs 1200001ms above the 1200000ms target" \
-        "over-budget refusal did not explain the modeled excess"
-      assert_not_contains "$out" "FM_TEST_COVERAGE ok" "over-budget packing reported success"
-    fi
-  done
-  pass "serial packing accepts the exact budget and refuses one millisecond above it"
+
+  write_fixture_timings "$repo" 900000
+  out=$(bash "$repo/bin/fm-test-run.sh" --check-coverage 2>&1) && rc=0 || rc=$?
+  expect_code 0 "$rc" "packing exactly at the budget must be accepted"
+  assert_contains "$out" "FM_TEST_COVERAGE ok" "boundary coverage did not pass"
+  assert_contains "$out" "serial_max_ms=900000" "fixture did not pack exactly at the budget"
+  assert_contains "$out" "serial_budget_ms=900000" "fixture changed the packing budget"
+
+  write_fixture_timings "$repo" 900001
+  out=$(bash "$repo/bin/fm-test-run.sh" --check-coverage 2>&1) && rc=0 || rc=$?
+  expect_code 0 "$rc" "one whole script above the budget must be accepted alone in its shard"
+  assert_contains "$out" "FM_TEST_COVERAGE ok" "singleton overflow coverage did not pass"
+  assert_contains "$out" "serial_max_ms=900001" "singleton overflow did not keep the script's own hint"
+
+  python3 - "$repo/bin/fm-test-run.sh" <<'PY' || fail "could not pin the fixture to one serial shard"
+from pathlib import Path
+import re, sys
+runner = Path(sys.argv[1])
+new, n = re.subn(
+    r"^PORTABLE_SERIAL_SHARDS=[0-9]+$",
+    "PORTABLE_SERIAL_SHARDS=1",
+    runner.read_text(),
+    count=1,
+    flags=re.M,
+)
+if n != 1:
+    sys.exit("serial shard count not found")
+runner.write_text(new)
+PY
+  write_fixture_timings "$repo" 450001 tests/fm-watch-triage-pause.test.sh 450001
+  out=$(bash "$repo/bin/fm-test-run.sh" --check-coverage 2>&1) && rc=0 || rc=$?
+  expect_code 1 "$rc" "a multi-script shard above the budget must be refused"
+  assert_contains "$out" "packs above the 900000ms target without being one whole script" \
+    "over-budget refusal did not explain the modeled excess"
+  assert_not_contains "$out" "FM_TEST_COVERAGE ok" "over-budget packing reported success"
+
+  # A slice above the budget is refused even alone, because it can be cut finer.
+  cp "$RUNNER" "$repo/bin/fm-test-run.sh"
+  write_fixture_timings "$repo" 14400000
+  out=$(bash "$repo/bin/fm-test-run.sh" --check-coverage 2>&1) && rc=0 || rc=$?
+  expect_code 1 "$rc" "a slice above the budget must be refused"
+  assert_contains "$out" "without being one whole script" "over-budget slice was not refused by the packing check"
+  pass "serial packing accepts the exact budget and one whole overflowing script, and refuses any other overflow"
 }
 
 # The slice gate runs every top-level test_* call of a script exactly once across

@@ -1,0 +1,12 @@
+$ fm-watch.sh in a lab home, FM_POLL=8, config/watch-fast-wake on
+queued 1798061291-8uPWOR
+  check urgent deployment
+  firstmate will pick this up at its next check.
+watcher woke after 440ms
+check: rearm-resurface
+$ fm-watch.sh in a lab home, FM_POLL=8, config/watch-fast-wake off
+queued 1798061292-vnJ9Vd
+  check urgent deployment
+  firstmate will pick this up at its next check.
+watcher woke after 7662ms
+check: rearm-resurface

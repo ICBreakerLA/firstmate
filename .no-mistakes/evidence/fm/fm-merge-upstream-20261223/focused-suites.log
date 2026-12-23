@@ -1,0 +1,311 @@
+fm-ask-freshness rc=0 1s ok=20 notok=0
+fm-pr-follow rc=0 14s ok=11 notok=0
+fm-primary-hook-scope rc=1 4s ok=10 notok=1
+fm-gate-park rc=0 31s ok=13 notok=0
+fm-watch-fast-wake rc=1 31s ok=7 notok=1
+fm-captain-hold-teardown rc=0 2s ok=0 notok=0
+fm-progress-sweep rc=0 1s ok=0 notok=0
+fm-abacusai-harness rc=0 64s ok=17 notok=0
+fm-codex-account-quota rc=0 3s ok=3 notok=0
+fm-worker-liveness rc=0 69s ok=20 notok=0
+fm-watch-meta-index rc=0 5s ok=9 notok=0
+fm-dispatch-resolve rc=0 76s ok=79 notok=0
+fm-watch-beacon-progress rc=1 22s ok=0 notok=1
+fm-sbx-lib rc=0 3s ok=15 notok=0
+fm-watch-local-model-defer rc=0 5s ok=4 notok=0
+fm-openrouter-lib rc=0 6s ok=19 notok=0
+fm-calm-omp-extension rc=1 2s ok=0 notok=1
+fm-lint rc=1 159s ok=31 notok=1
+fm-sbx-verify-broker rc=0 53s ok=45 notok=0
+fm-control rc=0 150s ok=53 notok=0
+fm-spawn-sandbox rc=0 79s ok=27 notok=0
+fm-watch-triage-busy rc=0 236s ok=41 notok=0
+# quiet reruns: fm-watch-fast-wake rc=0, fm-watch-beacon-progress rc=0
+== fm-gate-park
+ok - a new parked gate sends one reattach nudge and wakes firstmate with the gate and owner
+ok - a parked gate is nudged once per interval, again after it, and an identical re-park after it is nudged
+ok - a slow current-state read is bounded and never wakes or nudges
+ok - a gate whose run the worker already reported is left alone; another run's decision does not count
+ok - a gate firstmate already answered or the worker already reported is left alone; a different-step answer, report or open decision and a genuinely unanswered gate still wake
+ok - a same-key re-park reads the fresh opening, not the earlier resolved round, and its second answer answers it again
+ok - a same-key re-park after an earlier answer still wakes, and an unstamped close cannot silence a live gate
+ok - a close the fold cannot see follow its opening, or one under an earlier run, does not answer a re-parked gate
+ok - only a run-step parked verdict is a gate, and the state read follows its cadence, turn ends and kill switch
+ok - a failed nudge still wakes firstmate, says so, and is not journaled as sent
+ok - a real watcher wakes within a poll for an idle worker parked at a gate and nudges it once
+ok - a worker that is still busy is never nudged or reported as parked
+ok - a gate behind a worker stopped by fm-control exit wakes once per park cadence without a nudge; without the switch, or with a live agent, nothing changes
+== fm-worker-liveness
+ok - help, unknown argument and a bad bound are refused with usage
+ok - only a dead or missing endpoint can raise; every other probe answer is silent
+ok - a dead worker with no wait and no run raises one alarm line, and --task narrows it
+ok - secondmates and remote tasks are left to their own liveness paths
+ok - a declared wait (bounded) or an active run keeps a pane-less worker from alarming
+ok - a sandboxed worker is accounted for only while its VM is listed and still active
+ok - the write probe counts the sandbox clone for sandboxed tasks only
+ok - a run read that times out stays silent for that worker and keeps the other workers' alarms
+ok - slow dead workers share one budget and one sandbox list, and the unchecked are never raised
+ok - sbx ls runs only for a dead sandboxed worker, and only an outright failure prints the fixed line
+ok - a stopped sandbox is raised without a crew-state read that could start it
+ok - an open captain hold accounts for a worker at any age, and an unreadable one stays silent
+ok - a shelved worker is not raised because the budget had no room for its hold read
+ok - a worker parked on review is accounted for at any age
+ok - a worker stopped by fm-control exit is accounted for only in a home with the flag and while its endpoint is still there
+ok - endpoints that hang do not keep a dead worker from being judged
+ok - a sweep that runs out of budget leaves out a different worker each time, in the same printed order
+ok - a read timeout too long for the budget is cut, so a dead worker still raises
+ok - two walks that both finish prove no write, and either one cut short proves nothing
+ok - two runs over unchanged workers print the same lines in the same order
+== fm-sbx-verify-broker
+ok - malformed JSON never reaches sm-verify
+ok - an oversize request is refused unread
+ok - symlinks and special files in the spool are never read
+ok - only <digits>.json names are processed
+ok - unknown verbs, extra keys and hostile tab names are rejected
+ok - steps outside the allowlist are rejected
+ok - a worker cannot supply YAML, a header or an appId
+ok - inputText, Enter and the other forbidden commands are rejected
+ok - denylisted selectors are rejected, including tab names and punctuation variants
+ok - allowed steps become a host-generated flow with literal selectors
+ok - evidence is limited to real PNG files and text is control-stripped
+ok - results are atomic, complete and answered once
+ok - a failing sm-verify is reported faithfully
+ok - a rename or symlink swap during the copy cannot change what runs
+ok - no worker-supplied path or string reaches the sm-verify invocation
+ok - the pinned sm-verify must be a host-owned file matching its digest
+ok - a modified sm-verify no longer runs
+ok - status is answered by the broker without sm-verify or the lease
+ok - a second client is queued and gets the emulator after the first lets go
+ok - waiters are served first come first served
+ok - an idle lease expires with a forced down
+ok - requests keep the lease alive
+ok - teardown while holding the lease forces the emulator down and frees it
+ok - stop recovers an emulator left up by a killed broker
+ok - removing the sandbox ends the lease with a forced down
+ok - exactly one bundle file is served, everything else is a plain 404
+ok - a down that exits nonzero still ends the lease
+ok - the bundle must be one regular file
+ok - every request, verdict and digest is appended to the host audit log
+ok - without the token the sandbox config has no verification broker
+ok - iOS requests are refused unless config/sbx-verify names an iOS host
+ok - iOS requests go through the same validator, allowlists and denylist
+ok - an iOS verb runs the pinned command on the Mac, never with the Apple account
+ok - iOS flows are generated on the host and evidence is checked like Android's
+ok - evidence from the Mac keeps the count, size, name and PNG limits
+ok - the remote command quotes every word once and refuses control bytes
+ok - Mac paths are absolute, plain and free of dot-dot segments
+ok - the iOS config keys are validated and need each other
+ok - a Mac command that does not match its pin is never run
+ok - SSH failures are typed errors and never fall back to a local run
+ok - each phase has its own time limit and a hung ssh cannot hold the broker
+ok - iOS has its own lease, queue and status, apart from Android
+ok - teardown while holding the iOS lease sends down and frees it
+ok - a killed broker, a vanished sandbox and an idle lease all send down to the Mac
+ok - the audit log says which platform each request used
+== fm-openrouter-lib
+ok - only an or: model id selects the profile
+ok - a missing, empty or symlinked key file refuses before any request
+ok - a key with characters outside A-Za-z0-9._- refuses before any request
+ok - :free ids are refused, direct or through a chain, before any request
+ok - an alias resolves to its first answering id
+ok - the probe asks for zdr and data_collection deny and the key never reaches an argument
+ok - 402, 429, 5xx, no endpoint and a timeout each skip to the next id
+ok - a chain where nothing answers refuses with each id's status
+ok - a direct id is probed alone and refuses when it fails
+ok - a home without curl gets its own refusal, not a 000 skip through the chain
+ok - a total budget bounds the chain probe and names itself on a refusal
+ok - a leading-zero chain budget is decimal and does not abort the probe
+ok - a rejected key refuses at once and never prints the key
+ok - an unknown alias, an empty model and an odd id refuse before any request
+ok - the environment maps every tier to the model and carries no key or host secret
+ok - usage is read from /v1/key without exposing the key
+ok - usage is the top-level data.usage field, not the last usage field in the body
+ok - a null, absent or nonnumeric usage emits nothing so no bad spend is logged
+ok - without jq, the first usage field is read rather than the last
+== fm-watch-local-model-defer
+ok - a local-model lane whose server is still processing its request defers the wedge instead of escalating
+ok - a local-model lane whose server is idle wedge-escalates on the unchanged ladder
+ok - a local-model lane whose server cannot be reached wedge-escalates on the unchanged ladder
+ok - a lane whose model is not the local profile wedge-escalates even while the server reports busy
+== fm-spawn-sandbox
+ok - worker-sandbox absent leaves spawn exactly as before
+ok - worker-sandbox off launches bare claude
+ok - sbx launches through the wrapper with a clone, a channel, and a sandbox record
+ok - a scout runs sandboxed without fetch-back or the pipeline
+ok - a harness, a raw command, or an account pin refuses under sbx
+ok - a stopped daemon refuses before anything is created (a missing sbx is covered by tests/fm-sbx-lib.test.sh)
+ok - a malformed worker-sandbox refuses
+ok - the local-model profile claims the slot and launches the sandboxed wrapper with the local model and no effort flag
+ok - a non-local model neither needs the server nor gets the local flag
+ok - a silent server, a busy server slot, or another harness refuses before anything is created
+ok - the local profile refuses to run outside the sandbox
+ok - a second close-together local spawn is refused at spawn and leaves no worktree, clone or record
+ok - a local spawn that fails before its launch releases the slot
+ok - a dispatch-chosen local model falls back to Haiku when the server is down
+ok - an explicit --model never falls back
+ok - a home without sbx falls back outright and never starts a server
+ok - a taken local slot falls back to Haiku
+ok - a configured start command brings the server up and the local model is used
+ok - a start command whose server never answers falls back
+ok - ComfyUI holding the GPU falls back to Haiku
+ok - --from-dispatch leaves a non-local model alone
+ok - the OpenRouter profile resolves the chain, records model and alias, and never records the key
+ok - a direct OpenRouter id records no alias
+ok - a missing key, a silent chain, a :free id, an unknown alias or another harness refuses before anything is created
+ok - the OpenRouter profile refuses to run outside the sandbox
+ok - a non-OpenRouter model neither probes OpenRouter nor gets the flag
+ok - the OpenRouter profile is not serialized behind the local slot
+== fm-sbx-lib
+ok - absent and off both resolve to off
+ok - sbx resolves its defaults and honours cpus, memory, allow and nm
+ok - a wildcard host never glob-expands against a matching file in the current directory
+ok - an unknown value, a bad option, and a non-file are refused
+ok - verify=app is opt-in, strict, and reset on reload
+ok - names are deterministic, per-home, bounded, and shell-safe
+ok - only the exact fleet name shape is accepted
+ok - removal refuses names this tree would not have created
+ok - removal is idempotent and reports a sandbox that survives
+ok - preflight passes on a running daemon and names what is missing otherwise
+ok - an existing config keeps its keys and gets the three timeouts
+ok - an absent config is created, not skipped
+ok - the helper runs the merge inside the named sandbox
+ok - a failed in-VM merge is reported, not hidden
+ok - slugs normalize every GitHub URL form and the fork is found among a repository's remotes
+== fm-pr-follow
+ok - taskless merge reaches the outcome store once without a processing request
+ok - closed without merging is an outcome
+ok - checks and review transitions preserve forge words and suppress unchanged reads
+ok - only a newly failing check name or a changed review value adds a line
+ok - bad reads preserve evidence and disabled or unsupported homes do not enroll
+ok - a heartbeat from another owner or Claude session does not enroll
+ok - task-owned failure still wakes supervision for action
+ok - GitLab follows use the shared observer and outcome store
+ok - interruption after append cannot make a later observation reuse a different event key
+ok - a pass out of time stops quietly after one follow and the next pass resumes
+ok - enrollment requires explicit request, canonical URL, and a safe durable record
+== fm-ask-freshness
+ok - fresh rows pass and every row is printed with its age
+ok - an over-age row fails the gate, is named, and the report is untouched
+ok - --column picks the timestamp column and --max-age sets the bound
+ok - explicit offsets are honoured and a time with no offset is read in local time
+ok - empty, date-only, prose, and future timestamps fail closed
+ok - pipe-less and short rows are checked and fail when undated
+ok - out-of-range offsets are unreadable and later rows are still checked
+ok - a table without the timestamp column fails the gate even beside a fresh table
+ok - usage and input errors exit 2
+ok - a heading, fence, thematic break or list right after a table ends its body
+ok - a short row before a block is still checked, and the block is not counted
+ok - a piped line that begins like a list item or heading is still a checked row
+ok - a table inside a fenced code block is skipped
+ok - a line of inline code does not open a fence
+ok - a fence line indented 4 spaces does not close a fence
+ok - a fence opened on a list-marker line fails closed
+ok - a list fence closed at 4 spaces fails closed
+ok - a closing HTML tag ends the table body
+ok - off by default the gate is a silent pass
+ok - config/fm-ask-freshness enables the gate
+== fm-abacusai-harness
+ok - abacusai native identity beats a leaked Claude marker; anchored liveness
+ok - launch boundary clears the Claude family, keeps the rest, pins the ABACUS_* switches, and execs
+ok - worker-only resolution and lifecycle capabilities
+ok - launch verdicts: trust dialog, router fallback, model mismatch, confirmation, and pending
+ok - interrupt screen read: independent anchored working signals, prompts, and idle only from the bare composer
+ok - Herdr: the ctrl+enter placeholder is a working signal, a submit to a recorded abacusai pane reads its working signals while a read with no harness named does not, the cursorless composer reads idle, draft, and running, and only an abacusai pane maps the bullet title
+ok - private settings hooks, StopFailure close, screen-close trust, and stale-generation rejection
+ok - Herdr self-registration reports through the pane CLI and is a no-op elsewhere
+ok - scout launch: boundary, autonomy, settings, grants, pinned model, positional doorbell; effort recorded and omitted
+ok - launch readiness requires the positional brief's own hook and a confirmed model
+ok - a silently different model refuses the spawn and closes the pane; an unpinned launch runs on the default
+ok - a gate failure that cannot close its pane keeps the record and warns
+ok - an unverified abacusai version warns and is recorded
+ok - relaunch: fresh generation, doorbell, recorded version, and its own readiness hook
+ok - teardown removes the private settings file
+ok - the workspace-trust dialog fails the launch, is never answered, and closes the pane
+ok - secondmate, non-tmux/herdr backends, and env -i launch homes are refused before launch
+== fm-control
+ok - fm-control exit: every verified harness gets its own verified exit command
+ok - fm-control exit: a recorded OpenCode major picks /exit (1.x) or Ctrl-U then Ctrl-C (2.x)
+ok - fm-control exit: OpenCode 2.x retries Ctrl-C exactly once while the agent is still alive
+ok - fm-control interrupt: every verified harness gets its own verified key and repeat count
+ok - fm-control Devin interrupt: second press only after the armed hint, then busy invalidated without fabricating idle
+ok - fm-control abacusai interrupt: one Escape, idle only from the pinned screen read, unknown otherwise
+ok - fm-control abacusai interrupt: a newer non-busy hook wins, a late PostToolUse over a still-idle screen is closed idle, a running turn's busy event after the read stays busy, an idle record is kept, and the Rewind picker closes with Escape
+ok - fm-control Devin interrupt: an idle agent gets one Escape and reports not-running
+ok - fm-control Devin exit: a busy record whose turn already ended never opens the revert picker
+ok - fm-control Devin interrupt: a revert picker a press opened is closed with Escape, never Enter
+ok - fm-control Devin: an open revert picker refuses every typed command
+ok - fm-control interrupt: opencode needs a double Escape, claude a single one
+ok - fm-control: a harness with no verified control mechanics is refused, not guessed at
+ok - fm-control-lib: a recorded harness resolves to its verified adapter without guessing
+ok - fm-control-lib: only a runtime's own recorded session has a relaunch resume form
+ok - fm-control-lib: a Claude relaunch resumes only a recorded, transcript-backed session of the same harness
+ok - fm-control: prefixed recorded harnesses reach interrupt and exit mechanics
+ok - fm-control-lib: the backend key matrix matches each adapter's real send-key surface
+ok - fm-control-lib: adapter capability is per task kind, not per adapter alone
+ok - fm-control interrupt: a backend that cannot deliver the harness's key refuses instead of sending another
+ok - fm-control: a backend that cannot prove an agent stopped refuses exit and relaunch
+ok - fm-control relaunch: commandcode off tmux and herdr is refused before the running agent is stopped
+ok - fm-control relaunch: Hermes profile model and gateway refusals preserve the current worker
+ok - fm-control-lib: stop-proving verbs are gated on the backends that really classify agent state
+ok - fm-control: a legacy window label is refused and the exact task id is named
+ok - fm-control: an explicit backend endpoint is never a control target
+ok - fm-control: an unrecorded task id is refused
+ok - fm-control: a record whose endpoint identity names another task is refused
+ok - fm-control: a remotely placed secondmate is refused by placement, not by a metadata complaint
+ok - fm-control: interrupt and exit lock before task-state resolution
+ok - fm-control: the verb list is closed - no raw keys, arbitrary text, or clear verb
+ok - fm-control: resume is refused with the determinism reason and the alternative
+ok - fm-control: profile and note flags belong to relaunch only
+ok - fm-control exit: an already-stopped agent is idempotent success with no bytes sent
+ok - fm-control exit: a stop leaves the park record the watcher reads as deliberate
+ok - fm-control exit: an unprovable tmux endpoint refuses instead of claiming the agent stopped
+ok - fm-control interrupt: refuses when no agent is running rather than keying a shell
+ok - fm-control exit: an endpoint whose process cannot be attributed refuses
+ok - fm-control exit: a busy agent receives interrupt delivery before the exit command
+ok - fm-control exit: an idle agent goes straight to its exit command
+ok - fm-control exit: retiring a codex incarnation drops busy_gen with the sidecar
+ok - fm-control exit: an already-open background-task picker is not typed into
+ok - fm-control exit: the Enter that opens the background-task picker is not followed by a confirming Enter
+ok - fm-control exit: a picker that renders after the submit returned is named when the stop wait times out
+ok - fm-control interrupt: unconfirmed delivery preserves observed busy state
+ok - fm-control interrupt: muse confirms cancellation from its session log
+ok - fm-control interrupt: postconditions are revalidated after acknowledgement polling
+ok - fm-control exit: an interrupt-stopped agent satisfies the gone-state postcondition
+ok - fm-control exit: a stubborn agent reports delivered input and an unconfirmed exit
+ok - fm-control interrupt: grok reports delivery without claiming cancellation
+ok - fm-control interrupt: grok's idle footer does not confirm cancellation
+ok - fm-control: a lifecycle command to a secondmate is unmarked and opens no reply expectation
+ok - fm-control's arrival leaves fm-send's from-firstmate marking untouched
+== fm-lint
+ok - both millisecond clocks parse dot, comma, and Arabic decimal separators
+ok - fm-lint.sh --help reports the complete executable interface
+ok - fm-lint.sh --list-files reports the complete shell inventory
+ok - canonical lint partitions preserve complete source-aware coverage and reject weakened modes
+ok - fm-lint.sh --fast disables ShellCheck extended analysis
+ok - fm-lint.sh keeps full ShellCheck analysis by default in CI
+ok - fm-lint.sh rejects explicit --fast mode in CI
+ok - fm-lint.sh --fast catches an ordinary shell lint defect
+ok - fm-lint.sh pins an explicit ShellCheck version (0.11.0)
+ok - ShellCheck installer retries a transient download failure
+ok - ShellCheck installer skips download when the pinned binary is already present
+ok - ShellCheck installer selects the official archive, URL, and checksum per OS/arch
+ok - ShellCheck installer rejects a wrong checksum
+ok - ShellCheck installer falls back to shasum -a 256 when sha256sum is absent
+ok - ShellCheck installer prefers sha256sum when both hashers are present
+ok - ShellCheck installer rejects an unsupported OS or architecture
+ok - missing ShellCheck fails closed
+ok - fm-lint.sh refuses to lint under a non-pinned ShellCheck version
+ok - fm-lint.sh catches a real lint defect the old no-op gate passed
+ok - fm-lint.sh rejects direct Beads CLI invocations in firstmate core
+ok - fm-lint.sh enforces backend purity for explicit core paths
+ok - fm-lint.sh ignores ambient ShellCheck options
+ok - fm-lint.sh passes a clean fixture
+ok - jobs=1 and jobs=2 preserve deterministic diagnostics, failures, cleanup bounds, and quiet telemetry
+ok - jobs=1 and jobs=2 stop complete worker trees with and without telemetry
+ok - concurrent lint runs serialize on the host slot
+ok - killed lint run releases its slot and scratch is reaped
+ok - host slot overrides: more slots, bounded wait, off, CI inert, bad value
+ok - an empty target set finishes without waiting for a held host slot
+ok - a root pinned at the wall deadline fails by name, reaps its tree, and leaves the sentinel alive
+ok - a root refused by its enforced memory limit fails by name with a memory reason
+not ok - the fallback attempts lost per-root RSS reporting: unavailable

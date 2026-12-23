@@ -1,0 +1,36 @@
+# exported tree of aabf0ce9, branch feature, only README.md changed; another process holds the only slot
+$ bin/fm-lint.sh   (aabf0ce9)
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: local changed-file mode; ShellCheck source following disabled
+fm-lint.sh: no changed lint targets
+fm-lint-workflows.sh: actionlint 1.7.12 (pinned 1.7.12)
+fm-lint-workflows.sh: 3 workflow files valid
+exit=0 elapsed=9s
+root_count	0
+$ bin/fm-lint.sh   (6e66cb44, before the fix)
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: local changed-file mode; ShellCheck source following disabled
+fm-lint.sh: no changed lint targets
+fm-lint.sh: waiting for a host lint slot (1 total, shared by every checkout); another lint run holds memory. Waited 0s of at most 3s.
+fm-lint.sh: gave up after 3s waiting for a host lint slot (1 in use, FM_LINT_HOST_WAIT_SECONDS=3); another lint run is still going. Retry later or raise FM_LINT_HOST_SLOTS if this host has the memory.
+exit=75 elapsed=13s
+# now a changed shell file, slot still held
+README.md
+bin/fm-gate-refuse-lib.sh
+fm-lint.sh: a sourced helper changed; using full canonical lint
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+fm-lint.sh: waiting for a host lint slot (1 total, shared by every checkout); another lint run holds memory. Waited 0s of at most 3s.
+fm-lint.sh: gave up after 3s waiting for a host lint slot (1 in use, FM_LINT_HOST_WAIT_SECONDS=3); another lint run is still going. Retry later or raise FM_LINT_HOST_SLOTS if this host has the memory.
+exit=75 elapsed=3s
+# SIGKILL the slot holder, rerun
+fm-lint.sh: a sourced helper changed; using full canonical lint
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+/tmp/lintlab.io32/r/bin/fm-lint.sh: line 293: 2627308 Killed                     "$FM_LINT_SHELLCHECK" "$@" -- "$path" > "$root_out" 2> "$root_err"
+fm-lint: end bin/fm-afk-launch.sh reason=signal:KILL rc=137 duration_ms=30595 rss_kib=unavailable
+/tmp/lintlab.io32/r/bin/fm-lint.sh: line 293: 2649279 Killed                     "$FM_LINT_SHELLCHECK" "$@" -- "$path" > "$root_out" 2> "$root_err"
+fm-lint: end bin/fm-backlog-handoff.sh reason=signal:KILL rc=137 duration_ms=41426 rss_kib=unavailable
+/tmp/lintlab.io32/r/bin/fm-lint.sh: line 293: 2667710 Killed                     "$FM_LINT_SHELLCHECK" "$@" -- "$path" > "$root_out" 2> "$root_err"
+fm-lint: end bin/fm-afk-return.sh reason=signal:KILL rc=137 duration_ms=46780 rss_kib=unavailable
+exit=124 elapsed=100s

@@ -1,0 +1,9 @@
+$ clean text
+exit=0
+$ text holding a synthetic GitHub token on line 2
+exit=1
+github-token line 2
+token not echoed
+$ captain deny-list entry
+email line 1
+exit=1

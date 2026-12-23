@@ -97,6 +97,8 @@ exec)
   *"host.docker.internal"*) [ ! -f "$W/vm.unreachable" ] || exit 7 ;;
   *"no-mistakes --version"*) cat "$W/vm.nmver" 2>/dev/null; exit 0 ;;
   *"no-mistakes init"*) [ ! -f "$W/init.fail" ] || exit 1 ;;
+  *"/claude/versions/"*" --version") cat "$W/vm.claudecopy" 2>/dev/null; exit 0 ;;
+  *"claude --version"*) cat "$W/vm.claudever" 2>/dev/null; exit 0 ;;
   *"gh --version"*) [ ! -f "$W/gh.fail" ] || exit 1 ;;
   *"shellcheck --version"*) cat "$W/vm.shellcheck" 2>/dev/null; exit 0 ;;
   *"actionlint -version"*) cat "$W/vm.actionlint" 2>/dev/null; exit 0 ;;
@@ -112,6 +114,21 @@ esac
 exit 0
 SH
   chmod +x "$FAKE/sbx"
+  fake_claude 2.1.306 2.1.306
+}
+
+# fake_claude <host-version> <image-version> [<copy-version>]
+# A host claude, the image's own, and what the host's copy reports inside the VM
+# (empty: it does not run there).
+# The host fake has no shebang on purpose: it stands for a native binary, and
+# the wrapper refuses a script.
+fake_claude() {
+  # shellcheck disable=SC2016 # the script text expands when the fake runs
+  printf '[ "$1" != --version ] || echo "%s (Claude Code)"\n' "$1" >"$FAKE/claude"
+  chmod +x "$FAKE/claude"
+  printf '%s (Claude Code)\n' "$2" >"$W/vm.claudever"
+  : >"$W/vm.claudecopy"
+  [ -z "${3:-}" ] || printf '%s (Claude Code)\n' "$3" >"$W/vm.claudecopy"
 }
 
 # fake_nm <world> <version>: a host no-mistakes reporting <version>, with the
@@ -517,6 +534,54 @@ test_user_claude_agents_are_copied_only_when_the_folder_exists() {
   wrap --kind scout -- claude >/dev/null 2>&1
   assert_not_contains "$(log)" ".claude/agents" "no agents folder, no agents copy"
   pass "the host Claude agents are copied only when the folder exists"
+}
+
+test_the_worker_runs_the_hosts_claude_version() {
+  local out versions=/home/agent/.local/share/claude/versions link=/home/agent/.local/bin/claude relink run
+  new_world claudever
+  fake_claude 2.1.354 2.1.306 2.1.354
+  out=$(wrap --kind scout -- claude 2>&1) || fail "scout run failed: $out"
+  assert_contains "$(log)" "cp $FAKE/claude $NAME:/tmp/fm-claude" "the host binary is copied in"
+  relink=$(grep -nF "exec $NAME ln -sfn $versions/2.1.354 $link" "$LOG" | cut -d: -f1)
+  run=$(grep -n "^run --name" "$LOG" | cut -d: -f1)
+  [ -n "$relink" ] && [ -n "$run" ] && [ "$relink" -lt "$run" ] || fail "the VM's claude must be the host's before the worker starts: $(log)"
+  assert_not_contains "$(log)" "policy allow" "no network host is opened for the copy"
+  assert_not_contains "$out" "Claude Code version" "nothing is reported when the host version is in place"
+  : >"$LOG"
+  fake_claude 2.1.306 2.1.306
+  out=$(wrap --kind scout -- claude 2>&1) || fail "scout run failed: $out"
+  assert_not_contains "$(log)" "fm-claude" "an image already at the host's version gets no copy"
+  assert_not_contains "$out" "Claude Code version" "nothing is reported when the versions already match"
+  pass "a sandboxed worker starts on the host's Claude Code version without a new network host"
+}
+
+# assert_image_claude_kept <output> <reason>: exactly one warning naming the
+# reason, the image's claude still linked, and the worker started.
+assert_image_claude_kept() {
+  assert_equals 1 "$(printf '%s\n' "$1" | grep -c '^warning: .*Claude Code version')" "exactly one warning is printed: $1"
+  assert_contains "$1" "$2" "the warning gives the reason"
+  assert_not_contains "$(log)" " ln -sfn /home/agent/.local/share/claude" "the image's claude stays linked"
+  assert_contains "$(log)" "run --name $NAME -- claude" "the worker still starts"
+}
+
+test_an_unusable_host_claude_leaves_the_images_version_with_one_warning() {
+  local out base
+  new_world claudebad
+  fake_claude 2.1.354 2.1.306
+  out=$(wrap --kind scout -- claude 2>&1) || fail "a copy that does not run must not stop the worker: $out"
+  assert_image_claude_kept "$out" "the host claude 2.1.354 does not run there"
+  assert_contains "$(log)" "rm -f /tmp/fm-claude /home/agent/.local/share/claude/versions/2.1.354" "the unusable copy is removed"
+  : >"$LOG"
+  printf '#!/usr/bin/env bash\necho "2.1.354 (Claude Code)"\n' >"$FAKE/claude"
+  out=$(wrap --kind scout -- claude 2>&1) || fail "a script install must not stop the worker: $out"
+  assert_image_claude_kept "$out" "is a script, not a native binary"
+  assert_not_contains "$(log)" ":/tmp/fm-claude" "a script is never copied"
+  : >"$LOG"
+  rm -f "$FAKE/claude"
+  base=$(fm_test_base_path_sans "${FM_TEST_BASE_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}" claude)
+  out=$(PATH="$FAKE:$base" wrap --kind scout -- claude 2>&1) || fail "an absent host claude must not stop the worker: $out"
+  assert_image_claude_kept "$out" "claude is not on the host's PATH"
+  pass "an unusable host claude leaves the image's version in place with one warning and the worker starts"
 }
 
 test_hooks_path_mount_requires_the_homes_own_state() {
@@ -1174,6 +1239,8 @@ test_nm_init_failure_refuses_and_removes
 test_nm_without_a_host_binary_refuses_and_still_removes
 test_npm_cache_is_mounted_read_only_with_offline_settings
 test_user_claude_agents_are_copied_only_when_the_folder_exists
+test_the_worker_runs_the_hosts_claude_version
+test_an_unusable_host_claude_leaves_the_images_version_with_one_warning
 test_hooks_path_mount_requires_the_homes_own_state
 test_links_resolve_the_brief_paths_inside_the_vm
 test_refusals_happen_before_any_sandbox_exists

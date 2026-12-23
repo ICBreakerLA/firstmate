@@ -88,9 +88,11 @@
 # What this script does, in order: remove any sandbox of the same name, create
 # the sandbox with the minimal mount set and an explicit environment
 # allowlist, remove the instruction file sbx plants, link the brief's status
-# path and worktree path into the VM, copy the user-level skills, apply the
-# optional per-sandbox GitHub secret and the port-pinned per-sandbox network
-# rules (every host the fleet opens is pinned to the port a worker uses, so
+# path and worktree path into the VM, copy the user-level skills, move the VM to
+# the host's Claude Code version (fm_sbx_host_claude in bin/fm-sbx-lib.sh; the
+# image's version stays, with a warning, when that fails), apply the optional
+# per-sandbox GitHub secret and the port-pinned per-sandbox network rules (every
+# host the fleet opens is pinned to the port a worker uses, so
 # sbx's global deny-all stays the port floor for everything else), start the
 # host relay (bin/fm-sbx-relay.sh) and, when asked, the verification broker,
 # and run claude in the sandbox.
@@ -385,6 +387,7 @@ if [ -f "${HOME:-/nonexistent}/.agents/pstack-models.md" ]; then
   sbx_quiet sbx exec "$NAME" mkdir -p "$CLAUDE_USER_HOME/.agents"
   sbx_quiet sbx cp "$HOME/.agents/pstack-models.md" "$NAME:$CLAUDE_USER_HOME/.agents/"
 fi
+fm_sbx_host_claude "$NAME" "$CLAUDE_USER_HOME"
 
 if [ "$NM" = 1 ]; then
   nm_bin=$(command -v no-mistakes 2>/dev/null || true)

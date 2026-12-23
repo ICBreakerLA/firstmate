@@ -1,0 +1,19 @@
+$ longest whole script recorded at 1200000 ms; bin/fm-test-run.sh --check-coverage
+FM_TEST_COVERAGE ok total=365 parallel=27 parallel_max_ms=1686419 parallel_imbalance_ms=504 parallel_unhinted=0 serial=322 serial_shards=19 serial_unhinted=0 serial_max_ms=1200000 serial_budget_ms=900000 herdr=16
+exit=0
+$ longest whole script recorded at 1200001 ms; bin/fm-test-run.sh --check-coverage
+fm-test-run: coverage guard: a whole portable serial script exceeds the 1200000ms limit for a script alone in its shard
+fm-test-run: split or shorten the script; do not raise the job timeout: docs/fm-test-portable-shards.md
+shard 1: 1200001ms tests/fm-remote-secondmate-lifecycle-e2e.test.sh
+exit=1
+$ longest whole script recorded at 1750000 ms; bin/fm-test-run.sh --check-coverage
+fm-test-run: coverage guard: a whole portable serial script exceeds the 1200000ms limit for a script alone in its shard
+fm-test-run: split or shorten the script; do not raise the job timeout: docs/fm-test-portable-shards.md
+shard 1: 1750000ms tests/fm-remote-secondmate-lifecycle-e2e.test.sh
+exit=1
+$ bin/fm-test-run.sh --lane portable-serial-9of12
+fm-test-run: lane 'portable-serial-9of12' asks for 12 portable serial shards but this runner is configured for 19 (see --list-lanes)
+exit=2
+$ bin/fm-test-run.sh --check-coverage   (as committed)
+FM_TEST_COVERAGE ok total=365 parallel=27 parallel_max_ms=1686419 parallel_imbalance_ms=504 parallel_unhinted=0 serial=322 serial_shards=19 serial_unhinted=0 serial_max_ms=993232 serial_budget_ms=900000 herdr=16
+exit=0

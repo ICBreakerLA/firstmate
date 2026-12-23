@@ -1,0 +1,33 @@
+== base: 322 serial scripts, 4936 calls expected, 4936 executed; missing=0 extra=0
+  group  1:  16 scripts, modeled  17.8 min
+  group  2:  27 scripts, modeled  19.5 min
+  group  3:  29 scripts, modeled  24.0 min
+  group  4:  30 scripts, modeled  17.1 min
+  group  5:  29 scripts, modeled  24.9 min
+  group  6:  29 scripts, modeled  19.3 min
+  group  7:  30 scripts, modeled  21.8 min
+  group  8:  32 scripts, modeled  24.4 min
+  group  9:  31 scripts, modeled  25.7 min
+  group 10:  30 scripts, modeled  26.0 min
+  group 11:  31 scripts, modeled  26.9 min
+  group 12:  31 scripts, modeled  23.5 min
+== head: 322 serial scripts, 4936 calls expected, 4936 executed; missing=0 extra=0
+  group  1:   1 scripts, modeled  16.6 min
+  group  2:  15 scripts, modeled  14.1 min
+  group  3:  17 scripts, modeled  14.1 min
+  group  4:  18 scripts, modeled  14.1 min
+  group  5:  18 scripts, modeled  14.1 min
+  group  6:  19 scripts, modeled  14.1 min
+  group  7:  19 scripts, modeled  14.1 min
+  group  8:  20 scripts, modeled  14.1 min
+  group  9:  20 scripts, modeled  14.1 min
+  group 10:  20 scripts, modeled  14.1 min
+  group 11:  20 scripts, modeled  14.1 min
+  group 12:  20 scripts, modeled  14.1 min
+  group 13:  19 scripts, modeled  14.1 min
+  group 14:  20 scripts, modeled  14.1 min
+  group 15:  20 scripts, modeled  14.1 min
+  group 16:  20 scripts, modeled  14.1 min
+  group 17:  20 scripts, modeled  14.1 min
+  group 18:  19 scripts, modeled  14.1 min
+  group 19:  20 scripts, modeled  14.1 min

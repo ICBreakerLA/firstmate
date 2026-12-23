@@ -1,0 +1,13 @@
+Focused test: test_archive_revalidates_sources_immediately_before_publication
+olddelay [base test, its source change delayed 3s as by a slow scheduler]: pass=0 fail=2 | last failure: not ok - archive committed after a source changed during stale-generation replacement
+norevalidate [new test, exporter final check deleted]: pass=0 fail=3 | last failure: not ok - archive committed after a source changed during stale-generation replacement
+early [new test, final check moved before stale removal]: pass=0 fail=3 | last failure: not ok - archive committed after a source changed during stale-generation replacement
+new [new test, worker 1 of 8 concurrent on 4 cores]: pass=5 fail=0
+new [new test, worker 2 of 8 concurrent on 4 cores]: pass=5 fail=0
+new [new test, worker 3 of 8 concurrent on 4 cores]: pass=5 fail=0
+new [new test, worker 4 of 8 concurrent on 4 cores]: pass=5 fail=0
+new [new test, worker 5 of 8 concurrent on 4 cores]: pass=5 fail=0
+new [new test, worker 6 of 8 concurrent on 4 cores]: pass=5 fail=0
+new [new test, worker 7 of 8 concurrent on 4 cores]: pass=5 fail=0
+new [new test, worker 8 of 8 concurrent on 4 cores]: pass=5 fail=0
+Earlier idle sequential loops: base test 15/15 pass, new test 40/40 pass

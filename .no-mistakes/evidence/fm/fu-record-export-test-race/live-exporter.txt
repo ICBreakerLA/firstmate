@@ -1,0 +1,15 @@
+$ archive-task, source changes while the stale generation is removed
+error: record export source changed during archive capture
+exit=1
+archive tree:
+archive/task-a
+
+$ archive-task again, sources now quiet
+exit=0
+archive/task-a/gen1/inbox/001.msg
+archive/task-a/gen1/manifest.v1.json
+archive/task-a/gen1/meta
+archive/task-a/gen1/status
+archived status:
+working
+late change

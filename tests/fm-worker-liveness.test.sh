@@ -306,7 +306,7 @@ test_review_parked_worker_is_accounted_for() {
 }
 
 test_control_parked_worker_is_accounted_for_only_with_the_flag() {
-  local dir out s
+  local dir out s want
   dir=$(new_case wl-control-park); add_task "$dir" t1; add_task "$dir" t2
   mkdir -p "$dir/config"
   printf 'parked_at=1 outcome=stopped\n' > "$dir/state/t1.control-parked"
@@ -316,9 +316,10 @@ test_control_parked_worker_is_accounted_for_only_with_the_flag() {
     [ "$(printf '%s\n' "$out" | cut -d' ' -f2 | tr '\n' ' ')" = 't1 t2 ' ] || fail "without the flag a $s parked worker must still raise: $out"
     : > "$dir/config/control-park-stale-bound"
     out=$(FM_TEST_AGENT_STATE=$s live "$dir") || fail "check failed"
-    [ "$(printf '%s\n' "$out" | cut -d' ' -f2)" = t2 ] || fail "with the flag only the $s worker that is not parked may raise: $out"
+    want='t2 '; [ "$s" = dead ] || want='t1 t2 '
+    [ "$(printf '%s\n' "$out" | cut -d' ' -f2 | tr '\n' ' ')" = "$want" ] || fail "with the flag, $s workers should raise for '$want' only: $out"
   done
-  pass "a worker stopped by fm-control exit is accounted for only in a home with the flag"
+  pass "a worker stopped by fm-control exit is accounted for only in a home with the flag and while its endpoint is still there"
 }
 
 test_slow_probes_do_not_use_up_the_budget() {

@@ -52,6 +52,8 @@
 # no agent to reattach: no nudge is sent, and the wake waits until
 # PAUSE_RESURFACE_SECS after the park, then fires once per that cadence. The
 # last-nudge marker is the throttle here too, so the stale path's is untouched.
+# The watcher asks only about a pane it could capture, so a gate behind an
+# endpoint that is itself gone gets no wake from here.
 #
 # CADENCE. The state read is the costly one (it may make a bounded no-mistakes
 # call), so it runs for an idle task when its turn-ended touch is newer than the

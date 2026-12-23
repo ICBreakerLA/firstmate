@@ -3712,7 +3712,9 @@ unknown_alive_progressing() {  # <task>
 # churn (a shell prompt clock), and every new hash used to re-alarm a stop the
 # supervisor itself made. While the record stands and the endpoint reads dead or
 # missing, the alarm is absorbed for PAUSE_RESURFACE_SECS after the park and then
-# re-surfaces once per that cadence, so a forgotten park still cannot rot. A live
+# re-surfaces once per that cadence, so a forgotten park still cannot rot; the
+# poll skips a pane it cannot capture, so an endpoint already gone by then gets no
+# recheck here. A live
 # agent at the endpoint ignores the record. Sets STALE_WAIT_DECLARATION to the
 # park's scope and STALE_PARK_REASON to its recheck wording whenever the record
 # applies; returns 0 to absorb, 1 otherwise (the caller alarms when the

@@ -1038,10 +1038,12 @@ export default function (pi: ExtensionAPI) {
   // occurrence is cut out so identical wakes need as many occurrences.
   function consumeWake(owner: SessionGeneration, text: string): void {
     let remaining = text;
+    let matched = false;
     const byLength = [...owner.unconsumedWakes].sort((a, b) => b[1].content.length - a[1].content.length);
     for (const [token, wake] of byLength) {
       const at = remaining.indexOf(wake.content);
       if (at < 0) continue;
+      matched = true;
       remaining = `${remaining.slice(0, at)}\n\n${remaining.slice(at + wake.content.length)}`;
       owner.unconsumedWakes.delete(token);
       if (text) {
@@ -1063,8 +1065,8 @@ export default function (pi: ExtensionAPI) {
     // message_start with the same text. That second event is the same
     // consumption, not a captain steer, so it must not clear the delivery
     // bound the first event's follower is enforcing.
-    if (text && owner.consumedWakeTexts.has(text)) return;
-    // Not one of this extension's follow-ups, so the captain just steered: the
+    if (matched ? !remaining.trim() : owner.consumedWakeTexts.has(text)) return;
+    // Text beyond this extension's follow-ups, so the captain just steered: the
     // bound counts deliveries since then, so delivery restarts from zero.
     owner.wakeKeyDeliveries.clear();
     owner.wakeKeyCeilingNotified.clear();

@@ -347,6 +347,7 @@ test_pi_and_omp_extension_scope() {
     .pi/extensions/fm-calm.ts \
     .pi/extensions/fm-primary-pi-watch.ts \
     .pi/extensions/fm-primary-turnend-guard.ts \
+    .omp/extensions/fm-calm-omp.ts \
     .omp/extensions/fm-primary-omp-watch.ts \
     .omp/extensions/fm-primary-turnend-guard.ts; do
     assert_extension_scope "$fixture" "$extension"

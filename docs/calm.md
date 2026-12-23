@@ -9,7 +9,7 @@ This page is for operators who turn Calm on and need to know what it hides and k
 | --- | --- |
 | Pi | Fully supported, except in a ship or scout pane marked by `FM_TASK_ID`, where the extension registers nothing. |
 | Claude Code | Available behind that harness's default-off early-access function-hooks flag, as the [Claude Code](#claude-code) section below describes. |
-| Oh My Pi (omp) | Partially supported: tool rows, thinking blocks, and the working text, as the [Oh My Pi](#oh-my-pi-omp) section below describes. |
+| Oh My Pi (omp) | Partially supported: tool rows, thinking blocks, and the working text, as the [Oh My Pi](#oh-my-pi-omp) section below describes, except in a ship or scout pane marked by `FM_TASK_ID`, where the extension registers nothing. |
 
 Calm is off by default.
 The last `/calm` choice persists for the effective Firstmate home across session starts and resumes on every supported harness.

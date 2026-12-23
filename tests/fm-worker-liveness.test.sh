@@ -19,14 +19,31 @@ printf '%s\n' "${FM_TEST_AGENT_STATE:-dead}"
 SH
   cat > "$dir/fakebin/sbx" <<'SH'
 #!/usr/bin/env bash
-[ "${1:-}" = ls ] && { printf '%s\n' ${FM_TEST_SBX_LIST:-}; exit 0; }
-exit 0
+# FM_TEST_SBX_LIST holds name[:status] words; the status defaults to running.
+printf '%s\n' "$*" >> "$FM_HOME/sbx.log"
+[ "$*" = ls ] || exit 0
+sleep "${FM_TEST_SBX_DELAY:-0}"
+printf 'SANDBOX   AGENT   STATUS   PORTS   WORKSPACE\n'
+for e in ${FM_TEST_SBX_LIST:-}; do
+  s=running; case "$e" in *:*) s=${e#*:} ;; esac
+  printf '%s   claude   %s      /work/x\n' "${e%%:*}" "$s"
+done
+exit "${FM_TEST_SBX_RC:-0}"
 SH
   cat > "$dir/fakebin/fm-crew-state.sh" <<'SH'
 #!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FM_HOME/crew.log"
 printf '%s\n' "${FM_TEST_CREW_STATE:-state: idle · source: pane}"
 SH
-  chmod +x "$dir/probe.sh" "$dir/fakebin/sbx" "$dir/fakebin/fm-crew-state.sh"
+  # Open captain holds are the words of FM_TEST_HELD; FM_TEST_HOLD_RC answers for the rest.
+  cat > "$dir/fakebin/fm-captain-hold.sh" <<'SH'
+#!/usr/bin/env bash
+[ "${1:-}" = open ] || exit 2
+sleep "${FM_TEST_HOLD_DELAY:-0}"
+case " ${FM_TEST_HELD:-} " in *" $2 "*) exit 0 ;; esac
+exit "${FM_TEST_HOLD_RC:-1}"
+SH
+  chmod +x "$dir/probe.sh" "$dir/fakebin/"*
   printf '%s\n' "$dir"
 }
 
@@ -40,6 +57,7 @@ live() { # <dir> [args...]
   local dir=$1; shift
   PATH="$dir/fakebin:$PATH" FM_HOME="$dir" FM_STATE_OVERRIDE="$dir/state" \
     FM_WORKER_LIVENESS_STATE_BIN="$dir/probe.sh" FM_CREW_STATE_BIN="$dir/fakebin/fm-crew-state.sh" \
+    FM_LIVENESS_CAPTAIN_HOLD_BIN="$dir/fakebin/fm-captain-hold.sh" \
     bash "$LIVE" "$@"
 }
 
@@ -54,6 +72,8 @@ test_help_and_usage() {
   [ "$rc" -eq 2 ] || fail "an unknown argument should exit 2, got $rc"
   FM_LIVENESS_ACTIVE_SECS=abc live "$dir" >/dev/null 2>&1; rc=$?
   [ "$rc" -eq 2 ] || fail "a non-numeric bound should exit 2, got $rc"
+  FM_LIVENESS_BUDGET=0 live "$dir" >/dev/null 2>&1; rc=$?
+  [ "$rc" -eq 2 ] || fail "a zero budget should exit 2, got $rc"
   pass "help, unknown argument and a bad bound are refused with usage"
 }
 
@@ -168,6 +188,96 @@ SH
   pass "a run read that times out stays silent for that worker and keeps the other workers' alarms"
 }
 
+test_many_slow_dead_workers_stay_inside_the_budget() {
+  local dir out start took i
+  dir=$(new_case wl-budget)
+  add_task "$dir" a-fast
+  for i in 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29; do
+    add_task "$dir" "slow$i" sandbox=sbx "sandbox_name=vm$i"
+  done
+  cat > "$dir/fakebin/fm-crew-state.sh" <<'SH'
+#!/usr/bin/env bash
+case "${1:-}" in slow*) exec sleep 20 ;; esac
+printf 'state: idle · source: pane\n'
+SH
+  start=$(date +%s)
+  out=$(FM_TEST_SBX_LIST="$(printf 'vm%s ' 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29)" \
+    FM_LIVENESS_READ_TIMEOUT=2 FM_LIVENESS_BUDGET=5 live "$dir" --explain) || fail "check failed"
+  took=$(( $(date +%s) - start ))
+  [ "$took" -le 8 ] || fail "20 slow dead workers took ${took}s against a 5s budget"
+  printf '%s\n' "$out" | grep -P '^a-fast\traise\t' >/dev/null || fail "the judged worker was lost: $out"
+  printf '%s\n' "$out" | grep -P '^slow10\tsilent\t.*timed out' >/dev/null || fail "the first slow read should time out: $out"
+  printf '%s\n' "$out" | grep -P '^slow29\tsilent\tnot checked: .*budget' >/dev/null || fail "explain must say what was not checked: $out"
+  [ "$(printf '%s\n' "$out" | grep -c -P '\traise\t')" -eq 1 ] || fail "an unchecked worker was reported dead: $out"
+  [ "$(grep -cx ls "$dir/sbx.log")" -eq 1 ] || fail "the sandbox list must be read once: $(cat "$dir/sbx.log")"
+  pass "slow dead workers share one budget and one sandbox list, and the unchecked are never raised"
+}
+
+test_sandbox_list_is_read_only_when_needed() {
+  local dir out
+  dir=$(new_case wl-list); add_task "$dir" plain; add_task "$dir" boxed sandbox=sbx sandbox_name=vm1
+  FM_TEST_AGENT_STATE=alive live "$dir" >/dev/null || fail "check failed"
+  live "$dir" --task plain >/dev/null || fail "check failed"
+  [ ! -e "$dir/sbx.log" ] || fail "no dead sandboxed worker, yet sbx ran: $(cat "$dir/sbx.log")"
+  out=$(FM_TEST_SBX_RC=1 live "$dir" --task boxed) || fail "check failed"
+  [ -z "$out" ] || fail "an unreadable sandbox list proves nothing: $out"
+  out=$(FM_TEST_SBX_DELAY=10 FM_LIVENESS_READ_TIMEOUT=1 live "$dir" --explain) || fail "check failed"
+  printf '%s\n' "$out" | grep -P '^boxed\tsilent\tnot checked' >/dev/null || fail "a hung list should read as not checked: $out"
+  printf '%s\n' "$out" | grep -P '^plain\traise\t' >/dev/null || fail "a hung list must not hide the others: $out"
+  pass "sbx ls runs only for a dead sandboxed worker, and a failed list raises nothing"
+}
+
+test_stopped_sandbox_is_never_read() {
+  local dir out
+  dir=$(new_case wl-stopped); add_task "$dir" t1 sandbox=sbx sandbox_name=vm1
+  out=$(FM_TEST_SBX_LIST='vm1:stopped' live "$dir") || fail "check failed"
+  printf '%s\n' "$out" | grep -F 'worker-liveness: t1 agent process gone (dead; sandbox VM vm1 listed (stopped)' >/dev/null || fail "a stopped sandbox must raise: $out"
+  [ ! -e "$dir/crew.log" ] || fail "a stopped sandbox must get no crew-state read"
+  [ "$(cat "$dir/sbx.log")" = ls ] || fail "only the list may be read: $(cat "$dir/sbx.log")"
+  out=$(FM_TEST_SBX_LIST='vm1:starting' live "$dir") || fail "check failed"
+  [ -z "$out" ] || fail "an undecided VM status proves nothing: $out"
+  [ ! -e "$dir/crew.log" ] || fail "only a running sandbox may be read"
+  # The same worker in a running sandbox is read, so the absence above is real.
+  out=$(FM_TEST_SBX_LIST='vm1' FM_TEST_CREW_STATE='state: working · source: run-step · running ci' live "$dir") || fail "check failed"
+  [ -z "$out" ] || fail "an active run in a running sandbox must suppress: $out"
+  [ "$(cat "$dir/crew.log")" = t1 ] || fail "a running sandbox should be read once"
+  pass "a stopped sandbox is raised without a crew-state read that could start it"
+}
+
+test_captain_hold_suppresses_at_any_age() {
+  local dir out
+  dir=$(new_case wl-hold); add_task "$dir" t1; add_task "$dir" t2
+  printf 'paused [at=1]: shelved\n' > "$dir/state/t1.status"; age_file "$dir/state/t1.status" 864000
+  out=$(FM_TEST_HELD=t1 live "$dir") || fail "check failed"
+  [ "$(printf '%s\n' "$out" | cut -d' ' -f2)" = t2 ] || fail "only the worker that is not held may raise: $out"
+  out=$(FM_TEST_HELD=t1 live "$dir" --task t1 --explain) || fail "check failed"
+  printf '%s\n' "$out" | grep -P '^t1\taccounted\t.*captain hold' >/dev/null || fail "explain should name the hold: $out"
+  out=$(FM_TEST_HOLD_RC=2 live "$dir" --task t1) || fail "check failed"
+  printf '%s\n' "$out" | grep -F 'worker-liveness: t1' >/dev/null || fail "an unreadable hold is not a hold: $out"
+  out=$(FM_TEST_HELD=t1 FM_TEST_HOLD_DELAY=10 FM_LIVENESS_READ_TIMEOUT=1 live "$dir" --task t1) || fail "check failed"
+  printf '%s\n' "$out" | grep -F 'worker-liveness: t1' >/dev/null || fail "a hung hold read must fall through to the normal checks: $out"
+  pass "an open captain hold accounts for a worker at any age, and an unreadable one does not"
+}
+
+test_unchanged_workers_print_the_same_lines() {
+  local dir first second list='vm1:stopped vm2'
+  dir=$(new_case wl-same)
+  add_task "$dir" t1 sandbox=sbx sandbox_name=vm1
+  add_task "$dir" t2 sandbox=sbx sandbox_name=vm2
+  add_task "$dir" t3; add_task "$dir" t4
+  # Reads finish out of order and at a different speed on the second run.
+  cat > "$dir/fakebin/fm-crew-state.sh" <<'SH'
+#!/usr/bin/env bash
+[ "$1" != "${FM_TEST_SLOW:-}" ] || sleep 1
+printf 'state: idle · source: pane\n'
+SH
+  first=$(FM_TEST_SLOW=t2 FM_TEST_SBX_LIST=$list live "$dir") || fail "check failed"
+  second=$(FM_TEST_SLOW=t3 FM_TEST_SBX_DELAY=1 FM_TEST_SBX_LIST=$list live "$dir") || fail "check failed"
+  [ "$(printf '%s\n' "$first" | cut -d' ' -f2 | tr '\n' ' ')" = 't1 t2 t3 t4 ' ] || fail "expected all four in order: $first"
+  [ "$first" = "$second" ] || fail "unchanged workers printed different lines: $first / $second"
+  pass "two runs over unchanged workers print the same lines in the same order"
+}
+
 test_help_and_usage
 test_alive_and_unproven_states_are_silent
 test_dead_plain_worker_raises_once
@@ -176,3 +286,8 @@ test_declared_wait_and_active_run_suppress_with_bound
 test_sandboxed_worker
 test_write_probe_sees_the_sbx_clone
 test_slow_run_read_does_not_suppress_other_alarms
+test_many_slow_dead_workers_stay_inside_the_budget
+test_sandbox_list_is_read_only_when_needed
+test_stopped_sandbox_is_never_read
+test_captain_hold_suppresses_at_any_age
+test_unchanged_workers_print_the_same_lines

@@ -1,13 +1,21 @@
 # Firstmate CI portable timing hints.
-# Each duration_ms is the slowest successful sample of that tests/*.test.sh
-# script across the listed CI runs, taking one sample per run.
+# A test the fork has measured keeps the fork value: the slowest successful
+# sample of that tests/*.test.sh script across the source_runs below, taking one
+# sample per run.
+# Every other test carries the upstream value: the median successful sample
+# across upstream_source_runs, or a provisional local sample named in
+# docs/fm-test-portable-shards.md, until a fork refresh replaces it.
 # A script split into slices contributes the sum of its slices in that run.
 # A script in a portable lane uses only its portable lane samples.
 # Failed scripts are ignored so a timeout does not become a packing weight.
 # bin/fm-test-run.sh reads this file to pack portable parallel and serial shards.
 # source_runs: 51292705382 51302295850 51313373135
 # refreshed: 2026-12-23
+# upstream_source_runs: 47097184207 47088910373 47083511760 46952505319 46917905059 46836205214 46804713521
+# upstream_refreshed: 2026-12-03
 path	duration_ms
+tests/fm-abacusai-harness.test.sh	15000
+tests/fm-abacusai-signals-live-e2e.test.sh	345
 tests/fm-afk-contract.test.sh	13590
 tests/fm-afk-inject-e2e.test.sh	42416
 tests/fm-afk-inject-herdr-e2e.test.sh	59382
@@ -20,6 +28,7 @@ tests/fm-agy-primary.test.sh	33502
 tests/fm-agy-signals-live-e2e.test.sh	204
 tests/fm-approval-failover.test.sh	13546
 tests/fm-arm-pretool-check.test.sh	40499
+tests/fm-ask-freshness.test.sh	1000
 tests/fm-ask-user-authority.test.sh	389
 tests/fm-assertions.test.sh	228
 tests/fm-backend-autodetect-smoke.test.sh	6866
@@ -79,6 +88,7 @@ tests/fm-calm-pi-queue-retention-live-e2e.test.sh	1305
 tests/fm-capacity-auto.test.sh	23442
 tests/fm-capacity.test.sh	7777
 tests/fm-captain-hold-lifecycle.test.sh	806989
+tests/fm-captain-hold-teardown.test.sh	370909
 tests/fm-cd-pretool-check.test.sh	30531
 tests/fm-check-unregister.test.sh	695
 tests/fm-ci-workflow.test.sh	19950
@@ -91,6 +101,7 @@ tests/fm-claude-stop-autoarm.test.sh	80086
 tests/fm-claude-tool-exclude-live.test.sh	138
 tests/fm-claude-trust.test.sh	14743
 tests/fm-cmux-claude-composer-live-e2e.test.sh	218
+tests/fm-codex-account-quota.test.sh	302
 tests/fm-codex-continuity-live-e2e.test.sh	191
 tests/fm-codex-hook-layer-live-e2e.test.sh	236
 tests/fm-codex-stop-park.test.sh	31292
@@ -199,6 +210,7 @@ tests/fm-parent-channel-scan-exclusion.test.sh	5411
 tests/fm-park.test.sh	114080
 tests/fm-peek-remote.test.sh	1807
 tests/fm-pending-reply.test.sh	64454
+tests/fm-pi-bash-timeout.test.sh	304
 tests/fm-pi-branch-extension.test.sh	115045
 tests/fm-pi-branch-live-e2e.test.sh	170
 tests/fm-pi-branch-responsiveness-live-e2e.test.sh	12787
@@ -213,11 +225,15 @@ tests/fm-pipeline-spend.test.sh	3195
 tests/fm-polytoken-harness.test.sh	27217
 tests/fm-polytoken-signals-live-e2e.test.sh	312
 tests/fm-pr-check-security.test.sh	629094
+tests/fm-pr-follow-live-e2e.test.sh	10469
+tests/fm-pr-follow.test.sh	6252
 tests/fm-pr-health.test.sh	73541
 tests/fm-pr-merge.test.sh	690201
 tests/fm-pr-reviewers.test.sh	379
 tests/fm-pr-state-live-e2e.test.sh	195
 tests/fm-pr-state.test.sh	1024
+tests/fm-primary-boot.test.sh	1512
+tests/fm-primary-hook-scope.test.sh	4122
 tests/fm-procevent-extension-errors.test.sh	102239
 tests/fm-procevent-quota.test.sh	34625
 tests/fm-procevent-when.test.sh	28348
@@ -303,6 +319,7 @@ tests/fm-spawn-manual-pr-text.test.sh	7547
 tests/fm-spawn-orca-worktree.test.sh	51679
 tests/fm-spawn-pool-base-freshen.test.sh	173634
 tests/fm-spawn-sandbox.test.sh	82277
+tests/fm-spawn-secondmate-pool.test.sh	3560
 tests/fm-spawn-worktree-settle.test.sh	12042
 tests/fm-startup-growth-check.test.sh	6441
 tests/fm-startup-memory-budget.test.sh	11850
@@ -356,11 +373,14 @@ tests/fm-wake-queue.test.sh	299675
 tests/fm-warm-compact-herdr-live-e2e.test.sh	172
 tests/fm-warm-compact.test.sh	581
 tests/fm-watch-arm.test.sh	327934
+tests/fm-watch-beacon-progress.test.sh	41186
 tests/fm-watch-checkpoint.test.sh	26009
 tests/fm-watch-inbox-meta.test.sh	597
 tests/fm-watch-local-model-defer.test.sh	2587
+tests/fm-watch-meta-index.test.sh	2703
 tests/fm-watch-open-decisions.test.sh	221381
 tests/fm-watch-recovery-loop.test.sh	62004
+tests/fm-watch-triage-busy.test.sh	174410
 tests/fm-watch-triage-pause.test.sh	704025
 tests/fm-watch-triage-wedge-defer.test.sh	545425
 tests/fm-watch-triage.test.sh	982791

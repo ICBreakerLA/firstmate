@@ -45,7 +45,8 @@
 #               silent. It is made only for a sandbox listed as running: it would
 #               start a stopped VM, which cannot have a running pipeline.
 #
-# Every read is bounded by FM_LIVENESS_READ_TIMEOUT (default 5) seconds, the
+# Every read is bounded by FM_LIVENESS_READ_TIMEOUT (default 5) seconds, cut to a
+# quarter of the budget below so that one worker's reads fit in it, and the
 # sandbox list by twice that. Endpoints are probed, then dead workers judged, side
 # by side, a few at a time, starting at a worker that moves with the clock so that
 # a slow sweep does not always leave out the same ones. No new read starts once
@@ -109,6 +110,8 @@ CHECK_TIMEOUT=${FM_CHECK_TIMEOUT:-30}
 case "$CHECK_TIMEOUT" in ''|*[!0-9]*|0) CHECK_TIMEOUT=30 ;; esac
 [ "$BUDGET" -le "$((CHECK_TIMEOUT - 5))" ] || BUDGET=$((CHECK_TIMEOUT - 5))
 [ "$BUDGET" -ge 1 ] || BUDGET=1
+[ "$READ_TIMEOUT" -le "$((BUDGET / 4))" ] || READ_TIMEOUT=$((BUDGET / 4))
+[ "$READ_TIMEOUT" -ge 1 ] || READ_TIMEOUT=1
 
 # shellcheck source=bin/fm-backend.sh
 . "$SCRIPT_DIR/fm-backend.sh"
@@ -143,21 +146,26 @@ freshest_age() { # <id>
   printf '%s\n' "$((NOW - best))"
 }
 
-# 0 when something was written in <id>'s sandbox clone within the active window,
-# 2 when the walk hit its bound and so proves nothing, 1 otherwise.
+# 0 when something was written in <id>'s worktree or sandbox clone within the
+# active window, 2 when a walk hit its bound and so proves nothing, 1 otherwise.
+# Each directory is walked on its own, as the worktree of a stand-in task, so its
+# time is held against its own bound.
 clone_active() { # <id>
-  local id=$1 anchor rc=1 start=$SECONDS FM_WORKTREE_WRITE_TIMEOUT
-  bound_for "$READ_TIMEOUT" || return 2
-  FM_WORKTREE_WRITE_TIMEOUT=$BOUND
+  local id=$1 walk="$TMP/walk.$1" dir rc=1 start FM_WORKTREE_WRITE_TIMEOUT
   [ -d "$STATE/$id.sbx-clone" ] || return 1
-  anchor=$(mktemp "${TMPDIR:-/tmp}/fm-liveness-anchor.XXXXXX") || return 1
-  touch -d "@$((NOW - FM_LIVENESS_ACTIVE_SECS))" "$anchor" 2>/dev/null \
-    || touch -t "$(date -r "$((NOW - FM_LIVENESS_ACTIVE_SECS))" +%Y%m%d%H%M.%S 2>/dev/null)" "$anchor" 2>/dev/null \
-    || { rm -f "$anchor"; return 1; }
-  if crew_worktree_written_since "$id" "$STATE" "$anchor"; then rc=0
-  elif [ "$((SECONDS - start))" -ge "$BOUND" ]; then rc=2
-  fi
-  rm -f "$anchor"
+  mkdir "$walk" || return 1
+  : > "$walk/anchor"
+  touch -d "@$((NOW - FM_LIVENESS_ACTIVE_SECS))" "$walk/anchor" 2>/dev/null \
+    || touch -t "$(date -r "$((NOW - FM_LIVENESS_ACTIVE_SECS))" +%Y%m%d%H%M.%S 2>/dev/null)" "$walk/anchor" 2>/dev/null \
+    || return 1
+  for dir in "$(fm_meta_get "$STATE/$id.meta" worktree)" "$STATE/$id.sbx-clone"; do
+    bound_for "$READ_TIMEOUT" || return 2
+    FM_WORKTREE_WRITE_TIMEOUT=$BOUND
+    printf 'worktree=%s\n' "$dir" > "$walk/dir.meta"
+    start=$SECONDS
+    if crew_worktree_written_since dir "$walk" "$walk/anchor"; then return 0; fi
+    [ "$((SECONDS - start))" -lt "$BOUND" ] || rc=2
+  done
   return "$rc"
 }
 

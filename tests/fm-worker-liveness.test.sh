@@ -214,9 +214,9 @@ printf 'state: idle · source: pane\n'
 SH
   start=$(date +%s)
   out=$(FM_TEST_SBX_LIST="$(printf 'vm%s ' 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29)" \
-    FM_TEST_NOW=$(now_at_offset 21 0) FM_LIVENESS_READ_TIMEOUT=2 FM_LIVENESS_BUDGET=5 live "$dir" --explain) || fail "check failed"
+    FM_TEST_NOW=$(now_at_offset 21 0) FM_TEST_SBX_DELAY=3 FM_LIVENESS_READ_TIMEOUT=2 FM_LIVENESS_BUDGET=8 live "$dir" --explain) || fail "check failed"
   took=$(( $(date +%s) - start ))
-  [ "$took" -le 8 ] || fail "20 slow dead workers took ${took}s against a 5s budget"
+  [ "$took" -le 11 ] || fail "20 slow dead workers took ${took}s against an 8s budget"
   printf '%s\n' "$out" | grep -P '^a-fast\traise\t' >/dev/null || fail "the judged worker was lost: $out"
   printf '%s\n' "$out" | grep -P '^slow10\tsilent\t.*timed out' >/dev/null || fail "the first slow read should time out: $out"
   printf '%s\n' "$out" | grep -P '^slow29\tsilent\tnot checked: .*budget' >/dev/null || fail "explain must say what was not checked: $out"
@@ -278,10 +278,17 @@ test_captain_hold_suppresses_at_any_age() {
 }
 
 test_hold_read_is_never_cut_short() {
-  local dir out
+  local dir out i
   dir=$(new_case wl-hold-late); add_task "$dir" t1 sandbox=sbx sandbox_name=vm1
-  out=$(FM_TEST_HELD=t1 FM_TEST_HOLD_DELAY=1.5 FM_TEST_SBX_LIST='vm1:stopped' FM_TEST_SBX_DELAY=2.2 \
-    FM_LIVENESS_READ_TIMEOUT=2 FM_LIVENESS_BUDGET=3 live "$dir" --explain) || fail "check failed"
+  # Two rounds of hung probes and a slow list leave less than one full read.
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do add_task "$dir" "hung$i"; done
+  cat > "$dir/probe.sh" <<'SH'
+#!/usr/bin/env bash
+case "$2" in *hung*) exec sleep 20 ;; esac
+printf 'dead\n'
+SH
+  out=$(FM_TEST_HELD=t1 FM_TEST_HOLD_DELAY=1.5 FM_TEST_SBX_LIST='vm1:stopped' FM_TEST_SBX_DELAY=3.2 \
+    FM_LIVENESS_READ_TIMEOUT=2 FM_LIVENESS_BUDGET=8 live "$dir" --explain) || fail "check failed"
   printf '%s\n' "$out" | grep -P '^t1\tsilent\tnot checked: .*budget' >/dev/null || fail "a hold read that no longer fits must leave the worker unchecked: $out"
   pass "a shelved worker is not raised because the budget had no room for its hold read"
 }
@@ -316,16 +323,50 @@ test_starting_worker_moves_between_sweeps() {
   local dir i first second
   dir=$(new_case wl-rotate)
   for i in 1 2 3 4 5 6 7 8 9; do add_task "$dir" "w$i"; done
+  cat > "$dir/probe.sh" <<'SH'
+#!/usr/bin/env bash
+sleep 2.2
+printf 'dead\n'
+SH
   cat > "$dir/fakebin/fm-crew-state.sh" <<'SH'
 #!/usr/bin/env bash
-sleep 3.2
+sleep 2.2
 printf 'state: idle · source: pane\n'
 SH
-  first=$(FM_TEST_NOW=$(now_at_offset 9 0) FM_LIVENESS_READ_TIMEOUT=4 FM_LIVENESS_BUDGET=6 live "$dir") || fail "check failed"
-  second=$(FM_TEST_NOW=$(now_at_offset 9 1) FM_LIVENESS_READ_TIMEOUT=4 FM_LIVENESS_BUDGET=6 live "$dir") || fail "check failed"
+  first=$(FM_TEST_NOW=$(now_at_offset 9 0) FM_TEST_HOLD_DELAY=2.2 FM_LIVENESS_READ_TIMEOUT=3 FM_LIVENESS_BUDGET=12 live "$dir") || fail "check failed"
+  second=$(FM_TEST_NOW=$(now_at_offset 9 1) FM_TEST_HOLD_DELAY=2.2 FM_LIVENESS_READ_TIMEOUT=3 FM_LIVENESS_BUDGET=12 live "$dir") || fail "check failed"
   [ "$(printf '%s\n' "$first" | cut -d' ' -f2 | tr '\n' ' ')" = 'w1 w2 w3 w4 w5 w6 w7 w8 ' ] || fail "the first sweep should leave out w9 only: $first"
   [ "$(printf '%s\n' "$second" | cut -d' ' -f2 | tr '\n' ' ')" = 'w2 w3 w4 w5 w6 w7 w8 w9 ' ] || fail "the next sweep should leave out w1 only: $second"
   pass "a sweep that runs out of budget leaves out a different worker each time, in the same printed order"
+}
+
+test_read_timeout_is_cut_to_fit_the_budget() {
+  local dir out
+  dir=$(new_case wl-cap); add_task "$dir" t1
+  out=$(FM_CHECK_TIMEOUT=9 live "$dir") || fail "check failed"
+  printf '%s\n' "$out" | grep -F 'worker-liveness: t1 agent process gone' >/dev/null || fail "a small check timeout silenced a dead worker: $out"
+  out=$(FM_LIVENESS_READ_TIMEOUT=60 live "$dir") || fail "check failed"
+  printf '%s\n' "$out" | grep -F 'worker-liveness: t1 agent process gone' >/dev/null || fail "a read timeout above the budget silenced a dead worker: $out"
+  pass "a read timeout too long for the budget is cut, so a dead worker still raises"
+}
+
+test_each_clone_walk_has_its_own_bound() {
+  local dir out walk
+  dir=$(new_case wl-walks); add_task "$dir" t1 sandbox=sbx sandbox_name=vm1
+  mkdir -p "$dir/state/t1.sbx-clone"
+  cat > "$dir/fakebin/find" <<'SH'
+#!/usr/bin/env bash
+case "$1" in *"${FM_TEST_HUNG_WALK:-/none}") exec sleep 20 ;; esac
+sleep "${FM_TEST_WALK_DELAY:-0}"
+SH
+  chmod +x "$dir/fakebin/find"
+  out=$(FM_TEST_SBX_LIST=vm1 FM_TEST_WALK_DELAY=2.3 FM_LIVENESS_READ_TIMEOUT=4 FM_LIVENESS_BUDGET=16 live "$dir") || fail "check failed"
+  printf '%s\n' "$out" | grep -F 'no clone write or report' >/dev/null || fail "two finished walks read as cut short: $out"
+  for walk in wt-t1 t1.sbx-clone; do
+    out=$(FM_TEST_SBX_LIST=vm1 FM_TEST_HUNG_WALK=$walk FM_LIVENESS_READ_TIMEOUT=2 live "$dir" --explain) || fail "check failed"
+    printf '%s\n' "$out" | grep -P '^t1\tsilent\t.*ran out of time' >/dev/null || fail "a walk of $walk that was cut short proves nothing: $out"
+  done
+  pass "two walks that both finish prove no write, and either one cut short proves nothing"
 }
 
 test_unchanged_workers_print_the_same_lines() {
@@ -363,4 +404,6 @@ test_hold_read_is_never_cut_short
 test_review_parked_worker_is_accounted_for
 test_slow_probes_do_not_use_up_the_budget
 test_starting_worker_moves_between_sweeps
+test_read_timeout_is_cut_to_fit_the_budget
+test_each_clone_walk_has_its_own_bound
 test_unchanged_workers_print_the_same_lines

@@ -729,7 +729,7 @@ doc = YAML.load_file(ARGV[0])
 jobs = doc.fetch("jobs")
 lint = jobs.fetch("lint")
 raise "lint timeout-minutes must stay 30" unless lint.fetch("timeout-minutes") == 30
-raise "lint matrix must be four partitions" unless lint.fetch("strategy").fetch("matrix").fetch("partition") == [1, 2, 3, 4]
+raise "lint matrix must be eight partitions" unless lint.fetch("strategy").fetch("matrix").fetch("partition") == [1, 2, 3, 4, 5, 6, 7, 8]
 steps = lint.fetch("steps")
 raise "lint must cache pinned tools" unless steps.any? { |s| s["uses"].to_s.start_with?("actions/cache@") }
 cache = steps.find { |s| s["uses"].to_s.start_with?("actions/cache@") } or raise "lint cache step missing"
@@ -763,7 +763,7 @@ end
 %w[tests-portable-parallel-1 tests-portable-parallel-2].each do |name|
   job = jobs.fetch(name)
   run = job.fetch("steps").find { |s| s["run"].to_s.include?("fm-test-run.sh --lane") } or raise "#{name} run step missing"
-  raise "#{name} must run with --jobs 2" unless run.fetch("run").include?("--jobs 2")
+  raise "#{name} must run with --jobs 4" unless run.fetch("run").include?("--jobs 4")
 end
 
 agg = jobs.fetch("tests-timing-aggregate")

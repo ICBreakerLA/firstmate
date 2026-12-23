@@ -35,7 +35,10 @@
 #               however old the hold; one whose hold cannot be read is not
 #               checked and stays silent. A worker parked on review
 #               (<state>/<id>.review-park) is accounted for too, because
-#               bin/fm-park.sh watches its pull request. A worker that declared
+#               bin/fm-park.sh watches its pull request. In a home with
+#               config/control-park-stale-bound, so is one that bin/fm-control.sh
+#               exit stopped (<state>/<id>.control-parked), because the watcher
+#               rechecks that park on its long cadence. A worker that declared
 #               a wait (a paused or captain-held status line) is parked on
 #               purpose, and one whose no-mistakes run is still working
 #               (bin/fm-crew-state.sh) is waiting on that run or its CI. Both
@@ -73,6 +76,7 @@ SCRIPT_DIR="$(d=${BASH_SOURCE[0]%/*}; [ "$d" != "${BASH_SOURCE[0]}" ] || d=.; cd
 FM_ROOT="${FM_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 FM_HOME="${FM_HOME:-$FM_ROOT}"
 STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
+CONFIG="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}"
 FM_LIVENESS_ACTIVE_SECS=${FM_LIVENESS_ACTIVE_SECS:-900}
 FM_LIVENESS_WAIT_MAX_SECS=${FM_LIVENESS_WAIT_MAX_SECS:-3600}
 FM_LIVENESS_READ_TIMEOUT=${FM_LIVENESS_READ_TIMEOUT:-5}
@@ -83,7 +87,7 @@ SECONDS=0
 
 usage() {
   printf 'usage: fm-worker-liveness.sh [--task ID] [--explain]\n'
-  printf 'Prints one line per worker whose agent process is really gone, and nothing when every worker is alive, sandboxed and active, held for the captain, parked on review, or in a declared wait.\n'
+  printf 'Prints one line per worker whose agent process is really gone, and nothing when every worker is alive, sandboxed and active, held for the captain, parked on review, stopped on purpose in a home that bounds control parks, or in a declared wait.\n'
   printf 'example: bin/fm-worker-liveness.sh --explain\n'
 }
 
@@ -284,6 +288,9 @@ judge() {
   V_KIND=silent V_WHY=''
   if [ -f "$STATE/$id.review-park" ]; then
     V_KIND=accounted; V_WHY='parked on review: fm-park.sh watches its pull request'; return 0
+  fi
+  if [ -e "$CONFIG/control-park-stale-bound" ] && [ -f "$STATE/$id.control-parked" ]; then
+    V_KIND=accounted; V_WHY='stopped by fm-control exit: the watcher rechecks its park'; return 0
   fi
   why_wait=$(captain_held "$id")
   case $? in

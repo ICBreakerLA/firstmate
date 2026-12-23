@@ -305,6 +305,22 @@ test_review_parked_worker_is_accounted_for() {
   pass "a worker parked on review is accounted for at any age"
 }
 
+test_control_parked_worker_is_accounted_for_only_with_the_flag() {
+  local dir out s
+  dir=$(new_case wl-control-park); add_task "$dir" t1; add_task "$dir" t2
+  mkdir -p "$dir/config"
+  printf 'parked_at=1 outcome=stopped\n' > "$dir/state/t1.control-parked"
+  for s in dead missing; do
+    rm -f "$dir/config/control-park-stale-bound"
+    out=$(FM_TEST_AGENT_STATE=$s live "$dir") || fail "check failed"
+    [ "$(printf '%s\n' "$out" | cut -d' ' -f2 | tr '\n' ' ')" = 't1 t2 ' ] || fail "without the flag a $s parked worker must still raise: $out"
+    : > "$dir/config/control-park-stale-bound"
+    out=$(FM_TEST_AGENT_STATE=$s live "$dir") || fail "check failed"
+    [ "$(printf '%s\n' "$out" | cut -d' ' -f2)" = t2 ] || fail "with the flag only the $s worker that is not parked may raise: $out"
+  done
+  pass "a worker stopped by fm-control exit is accounted for only in a home with the flag"
+}
+
 test_slow_probes_do_not_use_up_the_budget() {
   local dir out i
   dir=$(new_case wl-probes); add_task "$dir" z-dead
@@ -402,6 +418,7 @@ test_stopped_sandbox_is_never_read
 test_captain_hold_suppresses_at_any_age
 test_hold_read_is_never_cut_short
 test_review_parked_worker_is_accounted_for
+test_control_parked_worker_is_accounted_for_only_with_the_flag
 test_slow_probes_do_not_use_up_the_budget
 test_starting_worker_moves_between_sweeps
 test_read_timeout_is_cut_to_fit_the_budget

@@ -639,7 +639,7 @@ test_pass_through_successor_survives_the_hook_process_group_teardown() {
 
 
 # A long main turn after a main-only pass-through: a registered check prints
-# on every sweep at a 2-second check interval. Without
+# a new result on every sweep at a 2-second check interval. Without
 # config/supervision-midturn-sweep the one-shot successor closes on the first
 # sweep and no cycle runs until the next turn end. With it, each closed cycle
 # is replaced, so the check keeps its cadence, every result lands in the wake
@@ -672,7 +672,9 @@ assert_midturn_sweep() {  # <on|off|host-off> <pass-through|at-turn>
   # Main's turn now runs long: no drain, acknowledgement, or Stop follows.
   wait_until 150 watcher_live "$home" || fail "$label: the pass-through left no successor watcher"
   successor=$(cat "$home/state/.watch.lock/pid")
-  printf '#!/usr/bin/env bash\necho probe due\n' > "$home/state/probe.check.sh"
+  # Each sweep reports a new result: the watcher's triage queues no second wake
+  # for an identical one (R3 in bin/fm-wake-triage-lib.sh).
+  printf '#!/usr/bin/env bash\necho "probe due $(date +%%s)"\n' > "$home/state/probe.check.sh"
   chmod 700 "$home/state/probe.check.sh"
   FM_STATE_OVERRIDE="$home/state" "$ROOT/bin/fm-check-register.sh" probe >/dev/null \
     || fail "$label: the check could not be registered"

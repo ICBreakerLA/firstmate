@@ -122,7 +122,7 @@
 #               candidate is eligible, and one or more are eligible and unranked, the
 #               first such candidate in declared order is picked, with a "picked first
 #               eligible unranked candidate: <harness>:<model> (provider <p>
-#               unmeasured)" note line, instead of escalating
+#               [account <entry>] unmeasured)" note line, instead of escalating
 #   ambiguous -> confidence below the floor; decide as today from the probabilities
 #   escalate  -> the rule requires captain approval, no candidate is eligible at all, eligible
 #               preferred_provider family candidates none of which is rankable, or a genuine tie
@@ -881,7 +881,7 @@ RESULT=$(jq -n --arg floor "$CONFIDENCE_FLOOR" --argjson lat "$LAT_MS" --arg non
       else
         ($pool_unranked[0]) as $first |
         $ev + {status: "clear", note: $sel.note, candidates: $cands, chosen: $first,
-               unranked_pick_note: "picked first eligible unranked candidate: \($first.profile.harness)\(if $first.profile.model then ":\($first.profile.model)" else "" end) (provider \($first.provider) unmeasured)"}
+               unranked_pick_note: "picked first eligible unranked candidate: \($first.profile.harness)\(if $first.profile.model then ":\($first.profile.model)" else "" end) (provider \($first.provider)\(if $first.profile.account then " account \($first.profile.account)" else "" end) unmeasured)"}
       end
     else
       (if $sq then ($elig | first) else ($elig | max_by(.spendPriority)) end) as $best |

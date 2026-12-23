@@ -1922,6 +1922,29 @@ test_host_slot_overrides() {
   pass "host slot overrides: more slots, bounded wait, off, CI inert, bad value"
 }
 
+test_empty_target_set_ignores_a_held_host_slot() {
+  local HOST_TMP HOST_FAKEBIN HOST_FIXTURE diff_file telemetry out rc=0
+  fm_lint_host_setup
+  fm_lint_stub_git "$HOST_FAKEBIN"
+  diff_file="$HOST_TMP/diff.nul"
+  telemetry="$HOST_TMP/lint.tsv"
+  : > "$diff_file"
+  mkdir -p "$FM_LINT_HOST_LOCK_DIR"
+  exec 8>"$FM_LINT_HOST_LOCK_DIR/slot.0"
+  flock -n 8 || fail "test could not hold the only host slot"
+  out=$(env -u CI -u GITHUB_ACTIONS PATH="$HOST_FAKEBIN:$PATH" TMPDIR="$HOST_TMP/scratch" \
+    FM_TEST_GIT_BRANCH=feature FM_TEST_GIT_DIFF_FILE="$diff_file" \
+    FM_LINT_HOST_SLOTS=1 FM_LINT_HOST_WAIT_SECONDS=1 \
+    "$LINT" --telemetry "$telemetry" 2>&1) || rc=$?
+  exec 8>&-
+  [ "$rc" -eq 0 ] || fail "an empty target set must not need the held host slot, got $rc"$'\n'"$out"
+  assert_not_contains "$out" "waiting for a host lint slot" "an empty target set waited for a host slot"
+  assert_contains "$out" "no changed lint targets" "the run did not reach the empty target set"
+  assert_contains "$out" "workflow files valid" "the empty target set skipped workflow validation"
+  grep -qx "root_count"$'\t'"0" "$telemetry" || fail "the empty target set did not write its telemetry"
+  pass "an empty target set finishes without waiting for a held host slot"
+}
+
 test_worker_trees_stop_on_signal() {
   local tmp fakebin fixture jobs telemetry lint_tmp pid_file out_file telemetry_file
   local parent_pid shellcheck_pid i parent_rc survivor
@@ -2632,6 +2655,7 @@ test_worker_trees_stop_on_signal
 test_concurrent_runs_serialize_on_the_host_slot
 test_killed_run_releases_the_host_slot_and_scratch
 test_host_slot_overrides
+test_empty_target_set_ignores_a_held_host_slot
 test_root_deadline_names_the_root_and_reaps_the_tree
 test_root_memory_limit_reports_a_named_death
 test_memory_failure_retries_without_external_sources

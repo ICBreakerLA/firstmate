@@ -2249,6 +2249,9 @@ printf 'ordinary\n' > "$HOME_DIR/config/claude-accounts"
 QUOTA_AXI_FIXTURE="$ACCT_QUOTA" HOME="$ACCT_HOME" TYPESAFE_API_KEY=$KEY run code out err "$BRIEF" --project pager
 assert_contains "$out" "  profile: --harness 'codex' --model 'gpt-5.6-sol'" "a lone unmeasured account does not displace a rankable candidate"
 printf '%s\n' "$out" | grep "account=ordinary" | grep -q 'eligible, unranked' || fail "the lone unmeasured account is disclosed"
+jq '(.providers[] | select(.provider == "codex").quotaSemantics.effectiveAvailability[].runway.status) = "exhausted_now"' "$ACCT_QUOTA" > "$TMP_ROOT/acct-codex-spent.json"
+QUOTA_AXI_FIXTURE="$TMP_ROOT/acct-codex-spent.json" HOME="$ACCT_HOME" TYPESAFE_API_KEY=$KEY run code out err "$BRIEF" --project pager
+assert_contains "$out" '  note: picked first eligible unranked candidate: claude:sonnet (provider claude account ordinary unmeasured)' "the unranked pick names its unmeasured account"
 printf 'ordinary\n%s\n' "$SECOND_CLAUDE" > "$HOME_DIR/config/claude-accounts"
 pass "an unmeasured account is disclosed but does not displace a measured candidate"
 

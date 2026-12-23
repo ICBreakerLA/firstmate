@@ -114,7 +114,8 @@
 # FM_LINT_HOST_WAIT_SECONDS (default 3600), then exits 75. The slot lives as
 # long as the process, so a kill of any kind releases it. The guard is inert
 # on CI (GITHUB_ACTIONS or CI = true: one partition per runner, no peers), with
-# FM_LINT_HOST_SLOTS=0, and where flock is missing (a warning says so). Raise
+# no shell files to lint, with FM_LINT_HOST_SLOTS=0, and where flock is missing
+# (a warning says so). Raise
 # FM_LINT_HOST_SLOTS only on a host with the memory for that many runs. It never
 # changes what is linted, source following, or the per-root caps. A run that is
 # killed without cleanup leaves its fm-lint.* scratch directory; the next
@@ -1243,7 +1244,7 @@ esac
 case "$HOST_WAIT" in
   ''|0*|*[!0-9]*) printf 'fm-lint.sh: FM_LINT_HOST_WAIT_SECONDS must be a positive integer, got %s.\n' "$HOST_WAIT" >&2; exit 2 ;;
 esac
-if [ "$HOST_SLOTS" -gt 0 ] && [ "${GITHUB_ACTIONS:-}" != true ] && [ "${CI:-}" != true ]; then
+if [ "$ROOT_COUNT" -gt 0 ] && [ "$HOST_SLOTS" -gt 0 ] && [ "${GITHUB_ACTIONS:-}" != true ] && [ "${CI:-}" != true ]; then
   if ! command -v flock >/dev/null 2>&1; then
     printf 'fm-lint.sh: flock not found; host-wide lint slots are not enforced on this host.\n' >&2
   else

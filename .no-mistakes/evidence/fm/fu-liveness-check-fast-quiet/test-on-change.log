@@ -1,0 +1,23 @@
+ok - help, unknown argument and a bad bound are refused with usage
+ok - only a dead or missing endpoint can raise; every other probe answer is silent
+ok - a dead worker with no wait and no run raises one alarm line, and --task narrows it
+ok - secondmates and remote tasks are left to their own liveness paths
+ok - a declared wait (bounded) or an active run keeps a pane-less worker from alarming
+ok - a sandboxed worker is accounted for only while its VM is listed and still active
+ok - the write probe counts the sandbox clone for sandboxed tasks only
+ok - a run read that times out stays silent for that worker and keeps the other workers' alarms
+ok - slow dead workers share one budget and one sandbox list, and the unchecked are never raised
+ok - sbx ls runs only for a dead sandboxed worker, and only an outright failure prints the fixed line
+ok - a stopped sandbox is raised without a crew-state read that could start it
+ok - an open captain hold accounts for a worker at any age, and an unreadable one stays silent
+ok - a shelved worker is not raised because the budget had no room for its hold read
+ok - a worker parked on review is accounted for at any age
+ok - endpoints that hang do not keep a dead worker from being judged
+ok - a sweep that runs out of budget leaves out a different worker each time, in the same printed order
+ok - a read timeout too long for the budget is cut, so a dead worker still raises
+ok - two walks that both finish prove no write, and either one cut short proves nothing
+ok - two runs over unchanged workers print the same lines in the same order
+
+real	1m5.072s
+user	0m7.135s
+sys	0m3.784s

@@ -1,0 +1,24 @@
+== base: 9 dead + 1 captain-held + 1 review-parked, run-state read 3s each
+worker-liveness: parked agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: shelved agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w1 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w2 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w3 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w4 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w5 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w6 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w7 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w8 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w9 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+took 34s
+== change: 9 dead + 1 captain-held + 1 review-parked, run-state read 3s each
+worker-liveness: w1 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w2 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w3 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w4 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w5 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w6 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w7 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w8 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+worker-liveness: w9 agent process gone (dead; host process check found no agent; no declared wait and no active pipeline run)
+took 6s

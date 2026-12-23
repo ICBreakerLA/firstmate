@@ -1,0 +1,18 @@
+/tmp/fm-lab.VIwr8C
+$ fm-worker-liveness.sh --explain
+no recorded workers
+[exit 0]
+$ fm-worker-liveness.sh --explain
+w1	silent	endpoint state is unreadable; only dead or missing proves the agent is gone
+[exit 0]
+$ fm-worker-liveness.sh 
+[exit 0]
+$ fm-worker-liveness.sh 
+fm-worker-liveness: FM_LIVENESS_BUDGET must be at least 1 second
+[exit 2]
+$ fm-worker-liveness.sh --bogus
+fm-worker-liveness: unknown argument "--bogus"
+usage: fm-worker-liveness.sh [--task ID] [--explain]
+Prints one line per worker whose agent process is really gone, and nothing when every worker is alive, sandboxed and active, held for the captain, parked on review, or in a declared wait.
+example: bin/fm-worker-liveness.sh --explain
+[exit 2]

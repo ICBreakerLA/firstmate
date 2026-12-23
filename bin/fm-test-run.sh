@@ -208,8 +208,8 @@ PORTABLE_SERIAL_SHARDS=19
 # How many duration-balanced shards the proven-isolated set splits into.
 PORTABLE_PARALLEL_SHARDS=2
 
-# Conservative balance hint for a portable-serial script with no measurement.
-# Rounded above the current CI mean, including the capability-skipped scripts.
+# Placeholder balance hint for a portable-serial script with no measurement. It
+# is not an upper bound: a script that runs longer is underweighted until measured.
 PORTABLE_SERIAL_DEFAULT_WEIGHT_MS=45000
 
 # Packing target, not an execution timeout: healthy CI jobs should finish in

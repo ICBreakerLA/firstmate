@@ -50,7 +50,7 @@ Each shard is still strictly serial in itself, and separate runners mean no two 
 
 Assignment is longest-processing-time bin packing over the committed duration hints.
 [Verification inputs](#verification-inputs) owns the measurement provenance and exceptions.
-A script with no hint gets the conservative `PORTABLE_SERIAL_DEFAULT_WEIGHT_MS` default.
+A script with no hint gets the `PORTABLE_SERIAL_DEFAULT_WEIGHT_MS` default, which underweights a longer script until it is measured.
 
 A script whose `test_*` calls are independent and listed flat at the end of the file may also be split into slices, so one long suite no longer pins a whole shard.
 `portable_serial_split_hints` in `bin/fm-test-run.sh` names each such script and its slice count, and `--list-split-hints` prints that table.

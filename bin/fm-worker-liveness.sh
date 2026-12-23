@@ -24,7 +24,8 @@
 #               producing evidence: a file written in its clone
 #               (<state>/<id>.sbx-clone), or a fresh status line, turn-end or busy
 #               record, within FM_LIVENESS_ACTIVE_SECS (default 900). A VM that is
-#               gone, or listed but silent past that bound, is raised. `sbx ls`
+#               gone, or listed but silent past that bound, is raised; a clone
+#               search cut short proves nothing, so it stays silent. `sbx ls`
 #               runs at most once per sweep, and only when a sandboxed worker is
 #               dead or missing; a list that cannot be read proves nothing, so
 #               those workers stay silent. When `sbx ls` fails outright rather
@@ -43,7 +44,8 @@
 #               still surfaces. The run read skips the forge fallback; one that
 #               times out cannot prove the agent is gone, so that worker stays
 #               silent. It is made only for a sandbox listed as running: it would
-#               start a stopped VM, which cannot have a running pipeline.
+#               start a stopped VM, which cannot have a running pipeline. A VM
+#               in any other listed state stays silent instead.
 #
 # Every read is bounded by FM_LIVENESS_READ_TIMEOUT (default 5) seconds, cut to a
 # quarter of the budget below so that one worker's reads fit in it, and the

@@ -9,7 +9,7 @@
 # This is the logic behind the "agent process gone" alarm. The local, gitignored
 # state/worker-liveness.check.sh is only a shim that runs this script and prints
 # its output, so the rules live here, reviewed and tested. As a custom check, any
-# stdout line is a wake reason; silence means every worker is accounted for.
+# stdout line is a wake reason; silence means no worker was proven gone.
 #
 # For every recorded ship or scout task (a secondmate has its own liveness path
 # and a remote task is probed through its host) the endpoint is classified by the
@@ -27,14 +27,18 @@
 #               gone, or listed but silent past that bound, is raised. `sbx ls`
 #               runs at most once per sweep, and only when a sandboxed worker is
 #               dead or missing; a list that cannot be read proves nothing, so
-#               those workers stay silent.
+#               those workers stay silent. When `sbx ls` fails outright rather
+#               than timing out, one fixed line says so in their place.
 #   waiting     A worker whose backlog item is an open captain hold
 #               (bin/fm-captain-hold.sh open) is shelved and accounted for,
-#               however old the hold; a hold that cannot be read counts as no
-#               hold. A worker that declared a wait (a paused or captain-held status
-#               line) is parked on purpose, and one whose no-mistakes run is
-#               still working (bin/fm-crew-state.sh) is waiting on that run or its
-#               CI. Both are accounted for, the declared wait only for
+#               however old the hold; one whose hold cannot be read is not
+#               checked and stays silent. A worker parked on review
+#               (<state>/<id>.review-park) is accounted for too, because
+#               bin/fm-park.sh watches its pull request. A worker that declared
+#               a wait (a paused or captain-held status line) is parked on
+#               purpose, and one whose no-mistakes run is still working
+#               (bin/fm-crew-state.sh) is waiting on that run or its CI. Both
+#               are accounted for, the declared wait only for
 #               FM_LIVENESS_WAIT_MAX_SECS (default 3600), so a forgotten wait
 #               still surfaces. The run read skips the forge fallback; one that
 #               times out cannot prove the agent is gone, so that worker stays
@@ -42,14 +46,17 @@
 #               start a stopped VM, which cannot have a running pipeline.
 #
 # Every read is bounded by FM_LIVENESS_READ_TIMEOUT (default 5) seconds, the
-# sandbox list by twice that. Dead workers are judged side by side, a few at a
-# time, and no new read starts once the sweep has used FM_LIVENESS_BUDGET
-# (default 20) seconds, which is kept 5 seconds under the watcher's
-# FM_CHECK_TIMEOUT. A worker the budget did not reach is never raised; --explain
-# says it was not checked.
+# sandbox list by twice that. Endpoints are probed, then dead workers judged, side
+# by side, a few at a time, starting at a worker that moves with the clock so that
+# a slow sweep does not always leave out the same ones. No new read starts once
+# the sweep has used FM_LIVENESS_BUDGET (default 20) seconds, which is kept 5
+# seconds under the watcher's FM_CHECK_TIMEOUT. A worker the budget did
+# not reach is never raised; --explain says it was not checked.
 #
 # Anything left is raised as:
 #   worker-liveness: <id> agent process gone (<state>; <what was checked>)
+# and a failed sandbox list, at most once per sweep, as:
+#   worker-liveness: the sandbox list could not be read, so dead sandboxed workers were not checked
 #
 # --explain prints one line per worker instead (id, verdict, reason), including
 # the workers it accounted for and why, for diagnosing a false alarm. --task
@@ -68,12 +75,12 @@ FM_LIVENESS_WAIT_MAX_SECS=${FM_LIVENESS_WAIT_MAX_SECS:-3600}
 FM_LIVENESS_READ_TIMEOUT=${FM_LIVENESS_READ_TIMEOUT:-5}
 FM_LIVENESS_BUDGET=${FM_LIVENESS_BUDGET:-20}
 CAPTAIN_HOLD_BIN=${FM_LIVENESS_CAPTAIN_HOLD_BIN:-$SCRIPT_DIR/fm-captain-hold.sh}
-JOBS=8 # dead workers judged side by side
+JOBS=8 # workers read side by side
 SECONDS=0
 
 usage() {
   printf 'usage: fm-worker-liveness.sh [--task ID] [--explain]\n'
-  printf 'Prints one line per worker whose agent process is really gone, and nothing when every worker is alive, sandboxed and active, held for the captain, or in a declared wait.\n'
+  printf 'Prints one line per worker whose agent process is really gone, and nothing when every worker is alive, sandboxed and active, held for the captain, parked on review, or in a declared wait.\n'
   printf 'example: bin/fm-worker-liveness.sh --explain\n'
 }
 
@@ -165,19 +172,38 @@ declared_wait() { # <id> -> reason on stdout
   printf 'declared wait %s old: %s\n' "$(printf '%ss' "$age")" "$(printf '%s' "$line" | cut -c1-60)"
 }
 
-# 0 when <id>'s backlog item is an open captain hold. An unreadable hold is a no.
-captain_held() { # <id>
-  bound_for "$READ_TIMEOUT" || return 1
-  FM_HOME="$FM_HOME" FM_STATE_OVERRIDE="$STATE" fm_run_timed "$BOUND" \
+# 0 when a full-length read still fits the budget. A shortened one would time out
+# or not depending on how fast the earlier reads happened to be.
+full_read_fits() { [ "$((BUDGET - SECONDS))" -ge "$READ_TIMEOUT" ]; }
+
+# 0 when <id>'s backlog item is an open captain hold, 1 when it is not, 2 when
+# that could not be read.
+captain_held() { # <id> -> reason on stdout
+  full_read_fits || { printf '%s\n' "$NOT_CHECKED"; return 2; }
+  FM_HOME="$FM_HOME" FM_STATE_OVERRIDE="$STATE" fm_run_timed "$READ_TIMEOUT" \
     "$CAPTAIN_HOLD_BIN" open "$1" >/dev/null 2>&1
+  case $? in
+    0) printf 'backlog item is under an open captain hold\n'; return 0 ;;
+    1) return 1 ;;
+  esac
+  printf 'not checked: the captain hold could not be read\n'
+  return 2
 }
 
-# Reads the sandbox list once into SBX_LIST; SBX_LISTED stays 0 when it fails.
-SBX_LIST='' SBX_LISTED=0
+# Reads the sandbox list once into SBX_LIST; SBX_LISTED stays 0 when it cannot be
+# read, and SBX_UNREAD then tells an outright failure from a timeout.
+LIST_FAILED='not checked: sbx ls failed, so the sandbox list could not be read'
+SBX_LIST='' SBX_LISTED=0 SBX_UNREAD=$NOT_CHECKED
 read_sbx_list() {
+  local rc
   command -v sbx >/dev/null 2>&1 || return 0
   bound_for "$((READ_TIMEOUT * 2))" || return 0
-  SBX_LIST=$(fm_run_timed "$BOUND" sbx ls 2>/dev/null </dev/null) && SBX_LISTED=1
+  SBX_LIST=$(fm_run_timed "$BOUND" sbx ls 2>/dev/null </dev/null)
+  rc=$?
+  if [ "$rc" -eq 0 ]; then SBX_LISTED=1
+  elif fm_timed_out "$rc"; then SBX_UNREAD='not checked: reading the sandbox list timed out'
+  else SBX_UNREAD=$LIST_FAILED
+  fi
 }
 
 # Prints the STATUS column of <name> in SBX_LIST: "unlisted" when it has no row,
@@ -193,9 +219,7 @@ sbx_status() { # <name>
 # 2 when the read timed out or no longer fits the budget, 1 otherwise.
 run_active() { # <id> -> reason on stdout
   local id=$1 line rc
-  # Only a full-length read starts: a shortened one would time out or not
-  # depending on how fast the earlier reads happened to be.
-  if [ "$((BUDGET - SECONDS))" -lt "$READ_TIMEOUT" ]; then printf '%s\n' "$NOT_CHECKED"; return 2; fi
+  full_read_fits || { printf '%s\n' "$NOT_CHECKED"; return 2; }
   line=$(FM_CREW_STATE_NO_FORGE=1 fm_run_timed "$READ_TIMEOUT" \
     "$FM_CREW_STATE_BIN" "$id" 2>/dev/null)
   rc=$?
@@ -248,10 +272,14 @@ probe() {
 judge() {
   local id=$1 meta=$2 state=$3 name age why why_wait status='' clone
   V_KIND=silent V_WHY=''
-  bound_for 1 || { V_WHY=$NOT_CHECKED; return 0; }
-  if captain_held "$id"; then
-    V_KIND=accounted; V_WHY='backlog item is under an open captain hold'; return 0
+  if [ -f "$STATE/$id.review-park" ]; then
+    V_KIND=accounted; V_WHY='parked on review: fm-park.sh watches its pull request'; return 0
   fi
+  why_wait=$(captain_held "$id")
+  case $? in
+    0) V_KIND=accounted; V_WHY=$why_wait; return 0 ;;
+    2) V_WHY=$why_wait; return 0 ;;
+  esac
 
   if [ "$(fm_meta_get "$meta" sandbox)" = sbx ]; then
     name=$(fm_meta_get "$meta" sandbox_name)
@@ -259,7 +287,7 @@ judge() {
       V_WHY='sandboxed task but sbx is not installed here, so the VM cannot be checked'; return 0
     fi
     if [ "$SBX_LISTED" -ne 1 ]; then
-      V_WHY='not checked: the sandbox list could not be read'; return 0
+      V_WHY=$SBX_UNREAD; return 0
     fi
     status=unlisted
     [ -z "$name" ] || status=$(sbx_status "$name")
@@ -299,45 +327,64 @@ judge() {
   V_WHY="$state; $why; no declared wait and no active pipeline run"
 }
 
-ids=() metas=() kinds=() whys=() need_list=0
+# Runs <step> (probe or judge) for the workers at <index>..., JOBS at a time from
+# an offset taken from the clock, and stores each verdict in kinds and whys.
+side_by_side() { # <step> <index>...
+  local step=$1 i n running=0; shift
+  local order=("$@")
+  for ((n = 0; n < $#; n++)); do
+    i=${order[$(((NOW + n) % $#))]}
+    ( trap - EXIT HUP INT TERM
+      case "$step" in
+        probe) probe "${metas[$i]}" ;;
+        judge) judge "${ids[$i]}" "${metas[$i]}" "${whys[$i]}" ;;
+      esac
+      printf '%s\t%s\n' "$V_KIND" "$V_WHY" > "$TMP/$step.$i" ) &
+    running=$((running + 1))
+    if [ "$running" -ge "$JOBS" ]; then wait; running=0; fi
+  done
+  wait
+  for i in "$@"; do
+    V_KIND=silent V_WHY="not checked: its $step did not finish"
+    [ ! -s "$TMP/$step.$i" ] || IFS=$'\t' read -r V_KIND V_WHY < "$TMP/$step.$i"
+    kinds[i]=$V_KIND whys[i]=$V_WHY
+  done
+}
+
+ids=() metas=() kinds=() whys=() dead=() need_list=0 list_failed=0
 for meta in "$STATE"/*.meta; do
   [ -e "$meta" ] || continue
   id=${meta##*/}; id=${id%.meta}
   [ -z "$TASK" ] || [ "$id" = "$TASK" ] || continue
-  probe "$meta"
-  ids+=("$id"); metas+=("$meta"); kinds+=("$V_KIND"); whys+=("$V_WHY")
-  if [ "$V_KIND" = dead ] && [ "$(fm_meta_get "$meta" sandbox)" = sbx ]; then need_list=1; fi
+  ids+=("$id"); metas+=("$meta")
 done
 if [ "${#ids[@]}" -eq 0 ]; then
   [ "$EXPLAIN" -eq 0 ] || printf 'no recorded workers%s\n' "${TASK:+ named $TASK}"
   exit 0
 fi
-[ "$need_list" -eq 0 ] || read_sbx_list
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/fm-liveness.XXXXXX") || { printf 'fm-worker-liveness: cannot create a temporary directory\n' >&2; exit 1; }
 trap 'rm -rf -- "$TMP"' EXIT
 trap 'exit 1' HUP INT TERM
-running=0
+side_by_side probe "${!ids[@]}"
 for i in "${!ids[@]}"; do
   [ "${kinds[$i]}" = dead ] || continue
-  ( trap - EXIT HUP INT TERM
-    judge "${ids[$i]}" "${metas[$i]}" "${whys[$i]}"
-    printf '%s\t%s\n' "$V_KIND" "$V_WHY" > "$TMP/$i" ) &
-  running=$((running + 1))
-  if [ "$running" -ge "$JOBS" ]; then wait; running=0; fi
+  dead+=("$i")
+  [ "$(fm_meta_get "${metas[$i]}" sandbox)" != sbx ] || need_list=1
 done
-wait
+[ "$need_list" -eq 0 ] || read_sbx_list
+[ "${#dead[@]}" -eq 0 ] || side_by_side judge "${dead[@]}"
 
 for i in "${!ids[@]}"; do
   V_KIND=${kinds[$i]} V_WHY=${whys[$i]}
-  if [ "$V_KIND" = dead ]; then
-    V_KIND=silent V_WHY='not checked: its judgement did not finish'
-    [ ! -s "$TMP/$i" ] || IFS=$'\t' read -r V_KIND V_WHY < "$TMP/$i"
-  fi
+  [ "$V_WHY" != "$LIST_FAILED" ] || list_failed=1
   if [ "$EXPLAIN" -eq 1 ]; then
     printf '%s\t%s\t%s\n' "${ids[$i]}" "$V_KIND" "$V_WHY"
   elif [ "$V_KIND" = raise ]; then
     printf 'worker-liveness: %s agent process gone (%s)\n' "${ids[$i]}" "$V_WHY"
   fi
 done
+if [ "$EXPLAIN" -eq 0 ] && [ "$list_failed" -eq 1 ]; then
+  printf 'worker-liveness: the sandbox list could not be read, so dead sandboxed workers were not checked\n'
+fi
 exit 0

@@ -120,7 +120,7 @@ The shared no-mistakes gate lifecycle boundary is summarized in [architecture.md
 | `fm-supervisor-target-lib.sh` | Resolve the shared supervisor target and backend for the daemon and launcher       |
 | `fm-supervise-daemon.sh` | Presence-gated away-mode sub-supervisor: self-handle routine wakes, guard injection by the detected primary harness, escalate batched digests, alert on failed delivery |
 | `fm-crew-state.sh`       | Print one deterministic current-state line for a crew                                |
-| `fm-worker-liveness.sh` | Tracked worker-liveness check: one alarm line per worker whose agent is really gone, aware of sandboxed workers, captain holds and declared pipeline or CI waits, within one time budget per sweep |
+| `fm-worker-liveness.sh` | Tracked worker-liveness check: one alarm line per worker whose agent is really gone, aware of sandboxed workers, captain holds, review-parked lanes and declared pipeline or CI waits, within one time budget per sweep |
 | `fm-watcher-beat-check.sh` | Cheap proof the primary watcher is alive: one watcher-down alarm line and exit 1 when its beacon is older than the grace |
 | `fm-gate-park-lib.sh` | Single owner of parked-gate detection: an idle worker whose run is parked at a gate gets at most one reattach nudge per interval and firstmate an actionable wake |
 | `fm-handoff-journal-lib.sh` | Single owner of the handoff journal the wake drain and the omp primary extension append to, so the latency report can see when a wake was presented, acknowledged, or delivered |

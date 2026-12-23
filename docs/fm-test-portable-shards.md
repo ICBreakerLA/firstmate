@@ -23,7 +23,8 @@ The native-Windows-only `tests/fm-pi-windows-shell-invocation.test.sh` is one of
 ## Parallel lanes
 
 The two parallel lanes use longest-processing-time assignment over the committed hints.
-[`tests/fm-pi-primary-types.test.sh`](../tests/fm-pi-primary-types.test.sh) owns its typecheck dependencies independently of the lane's installed Pi runtime; both parallel jobs install the Pi package and fail on that gate skip, so a refresh that moves the script between lanes cannot silently skip it.
+[`tests/fm-pi-primary-types.test.sh`](../tests/fm-pi-primary-types.test.sh) owns its typecheck dependencies independently of the lane's installed Pi runtime; it fails when node or npm is missing.
+Both parallel jobs use the same Pi package install and `--fail-on-gate-skip` flag because lane membership is computed, so a refresh can move a test between them.
 Read the derived packing estimates with `bin/fm-test-run.sh --check-coverage`; its header and `--help` own the output fields and the selection-specific `--list-scheduled` weight rules.
 The largest individual hint sets a lower bound on the estimated duration of any split, regardless of how evenly the remaining work is assigned.
 The CI cap follows the three-tier timeout policy in [Timeouts](#timeouts) below.
@@ -63,14 +64,15 @@ Hints only affect balance: the coverage guard keeps the partition complete and d
 Balance is still worth keeping current, because enough unmeasured scripts let one shard carry more than twice another shard's real work and reach the job cap while another runner sits idle.
 `bin/fm-test-run.sh --check-coverage` reports the unmeasured share as `serial_unhinted=` and refuses past `PORTABLE_SERIAL_MAX_UNHINTED_PERCENT`.
 The packing target is 15 minutes (`serial_budget_ms=900000`).
-`--check-coverage` refuses a modeled shard above that target unless the shard holds exactly one whole script; a slice does not qualify, because its script can be split further.
+`--check-coverage` refuses a modeled shard above that target unless the shard holds exactly one whole script of at most 20 minutes (1200000 ms); a slice does not qualify, because its script can be split further.
+Above that limit it refuses the shard and names the script, which must then be split or shortened.
 `tests/fm-remote-secondmate-lifecycle-e2e.test.sh` is the one script above the target today, and it occupies a shard alone rather than raising the job timeout.
 The guard catches missing hints and modeled overflow, not stale hints or slices that cost more than their equal share, so a real shard can run longer than its estimate.
 Refresh the hints whenever a serial member grows materially or the lane gains scripts, rather than waiting for missing-hint coverage to trip.
 
 `bin/fm-test-run.sh` owns the per-shard packing, so its `--check-coverage` output is the current account of lane size and coverage rather than a copied inventory.
 Its header and `--help` own the modeled-budget check and output fields; read the current estimates from `--check-coverage` instead of retaining copied lane sums here.
-[`tests/fm-test-run.test.sh`](../tests/fm-test-run.test.sh), in `test_portable_serial_packing_budget_boundary`, verifies acceptance exactly at the budget, acceptance of one whole overflowing script, and refusal of a multi-script or slice overflow through the executable runner.
+[`tests/fm-test-run.test.sh`](../tests/fm-test-run.test.sh), in `test_portable_serial_packing_budget_boundary`, verifies acceptance exactly at the budget, acceptance of one whole overflowing script up to its limit, and refusal of a whole script above that limit or of a multi-script or slice overflow through the executable runner.
 The estimates use per-script maxima from different runs, not measured rebalanced jobs or an end-to-end latency guarantee.
 Job timeouts remain hang tripwires under the policy in [Timeouts](#timeouts) below; they are not the desired healthy duration.
 `tests/fm-ci-workflow.test.sh` compares the parsed CI matrix to the executable runner lanes, and the runner rejects parallel `--jobs` on a serial lane even when that shard has only one member.

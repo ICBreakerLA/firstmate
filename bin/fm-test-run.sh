@@ -138,7 +138,8 @@
 # configured shard count is refused, so a CI matrix cannot silently drop a shard.
 # --check-coverage also reports serial_max_ms (largest packed hint sum, including
 # default weights) and serial_budget_ms (the 15-minute packing target), refusing
-# a split above that target unless the shard holds exactly one whole script.
+# a split above that target unless the shard holds exactly one whole script of at
+# most 20 minutes.
 # Neither figure is an execution timeout or proof of observed headroom.
 # --changed is conservative: it over-selects related families rather than
 # under-selecting, and never expands to the complete suite unless --all. The one
@@ -213,9 +214,13 @@ PORTABLE_SERIAL_DEFAULT_WEIGHT_MS=45000
 # Packing target, not an execution timeout: healthy CI jobs should finish in
 # about fifteen minutes. --check-coverage refuses a modeled serial shard above
 # this target unless that shard holds exactly one script (an indivisible suite
-# whose own hint is the lower bound on any split). Refresh hints or add shards
-# rather than raising the job timeout.
+# whose own hint is the lower bound on any split) within the whole-script limit
+# below. Refresh hints or add shards rather than raising the job timeout.
 PORTABLE_SERIAL_MAX_WEIGHT_MS=900000
+
+# Largest hint a whole script alone in its serial shard may carry. It leaves ten
+# minutes of the 30-minute job cap for setup and slow runs.
+PORTABLE_SERIAL_MAX_WHOLE_SCRIPT_MS=1200000
 
 # Committed CI duration hints. docs/fm-test-portable-shards.md owns the
 # measurement provenance.
@@ -937,7 +942,7 @@ select_lane() {
 }
 
 run_coverage_guard() {
-  local tmp missing extra a b shard unhinted serial_total serial_ms serial_max_ms=0 script count k
+  local tmp missing extra a b shard unhinted serial_total serial_ms serial_max_ms=0 serial_units script count k
   local p1_ms p1_unhinted p2_ms p2_unhinted parallel_max_ms parallel_imbalance_ms
   local -a saved_scripts=()
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/fm-test-coverage.XXXXXX")
@@ -987,12 +992,17 @@ run_coverage_guard() {
     serial_ms=$(portable_serial_assignments | awk -F '\t' -v want="$shard" '$1 == want { total += $3 } END { printf "%d\n", total + 0 }')
     [ "$serial_ms" -le "$serial_max_ms" ] || serial_max_ms=$serial_ms
     # Only one whole script may exceed the target: a slice can be cut finer.
-    if [ "$serial_ms" -gt "$PORTABLE_SERIAL_MAX_WEIGHT_MS" ] &&
-      ! portable_serial_assignments | awk -F '\t' -v want="$shard" '
-        $1 == want { units++; if ($2 ~ /@/) sliced = 1 }
-        END { exit !(units == 1 && !sliced) }
-      '; then
-      printf '%s\n' "shard ${shard}: ${serial_ms}ms n=${#SCRIPTS[@]}" >>"$tmp/over_budget_multi"
+    if [ "$serial_ms" -gt "$PORTABLE_SERIAL_MAX_WEIGHT_MS" ]; then
+      serial_units=$(portable_serial_assignments | awk -F '\t' -v want="$shard" '$1 == want { print $2 }')
+      case "$serial_units" in
+        *@*|*$'\n'*)
+          printf '%s\n' "shard ${shard}: ${serial_ms}ms n=${#SCRIPTS[@]}" >>"$tmp/over_budget_multi"
+          ;;
+        *)
+          [ "$serial_ms" -le "$PORTABLE_SERIAL_MAX_WHOLE_SCRIPT_MS" ] ||
+            printf '%s\n' "shard ${shard}: ${serial_ms}ms ${serial_units}" >>"$tmp/over_limit_whole"
+          ;;
+      esac
     fi
     shard=$((shard + 1))
   done
@@ -1095,6 +1105,14 @@ run_coverage_guard() {
     log "coverage guard: a portable serial shard packs above the ${PORTABLE_SERIAL_MAX_WEIGHT_MS}ms target without being one whole script"
     log "refresh CI hints and rebalance or add shards; do not raise the job timeout: docs/fm-test-portable-shards.md"
     cat "$tmp/over_budget_multi" >&2
+    rm -rf "$tmp"
+    return 1
+  fi
+
+  if [ -s "$tmp/over_limit_whole" ]; then
+    log "coverage guard: a whole portable serial script exceeds the ${PORTABLE_SERIAL_MAX_WHOLE_SCRIPT_MS}ms limit for a script alone in its shard"
+    log "split or shorten the script; do not raise the job timeout: docs/fm-test-portable-shards.md"
+    cat "$tmp/over_limit_whole" >&2
     rm -rf "$tmp"
     return 1
   fi

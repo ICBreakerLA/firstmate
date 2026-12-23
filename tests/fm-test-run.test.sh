@@ -1250,8 +1250,8 @@ test_portable_serial_hint_coverage_is_reported_and_bounded() {
   budget=$(printf '%s\n' "$out" | sed -n 's/.*serial_budget_ms=\([0-9][0-9]*\).*/\1/p')
   [ -n "$max" ] && [ -n "$budget" ] \
     || fail "coverage summary must carry serial packing and budget: $out"
-  # One whole script may exceed the target alone in its shard; the boundary test
-  # below proves the guard refuses every other overflow.
+  # One whole script may exceed the target alone in its shard, up to its own
+  # limit; the boundary test below proves the guard refuses every other overflow.
   [ "$budget" -eq 900000 ] || fail "packing target must be fifteen minutes, got $budget"
   [ "$max" -gt 0 ] || fail "largest serial shard packed ${max}ms"
   pass "coverage guard bounds the unmeasured share and serial packing within fifteen minutes"
@@ -1311,6 +1311,18 @@ PY
   assert_contains "$out" "FM_TEST_COVERAGE ok" "singleton overflow coverage did not pass"
   assert_contains "$out" "serial_max_ms=900001" "singleton overflow did not keep the script's own hint"
 
+  write_fixture_timings "$repo" 1200000
+  out=$(bash "$repo/bin/fm-test-run.sh" --check-coverage 2>&1) && rc=0 || rc=$?
+  expect_code 0 "$rc" "one whole script exactly at the whole-script limit must be accepted"
+  assert_contains "$out" "serial_max_ms=1200000" "fixture did not pack exactly at the whole-script limit"
+
+  write_fixture_timings "$repo" 1200001
+  out=$(bash "$repo/bin/fm-test-run.sh" --check-coverage 2>&1) && rc=0 || rc=$?
+  expect_code 1 "$rc" "one whole script above the whole-script limit must be refused"
+  assert_contains "$out" "exceeds the 1200000ms limit" "whole-script refusal did not state the limit"
+  assert_contains "$out" "1200001ms tests/fm-watch-triage.test.sh" "whole-script refusal did not name the script"
+  assert_not_contains "$out" "FM_TEST_COVERAGE ok" "over-limit whole script reported success"
+
   python3 - "$repo/bin/fm-test-run.sh" <<'PY' || fail "could not pin the fixture to one serial shard"
 from pathlib import Path
 import re, sys
@@ -1339,7 +1351,7 @@ PY
   out=$(bash "$repo/bin/fm-test-run.sh" --check-coverage 2>&1) && rc=0 || rc=$?
   expect_code 1 "$rc" "a slice above the budget must be refused"
   assert_contains "$out" "without being one whole script" "over-budget slice was not refused by the packing check"
-  pass "serial packing accepts the exact budget and one whole overflowing script, and refuses any other overflow"
+  pass "serial packing accepts the exact budget and one whole script up to its limit, and refuses any other overflow"
 }
 
 # The slice gate runs every top-level test_* call of a script exactly once across

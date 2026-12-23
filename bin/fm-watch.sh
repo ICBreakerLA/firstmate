@@ -3719,22 +3719,33 @@ unknown_alive_progressing() {  # <task>
 # declaration is set, and records the throttle through stale_wait_record).
 STALE_PARK_REASON=
 control_parked_stale_bound() {  # <window> <task> [agent-state]
-  local win=$1 task=$2 agent_state=${3-} record park age
+  local win=$1 task=$2 record park age
   STALE_PARK_REASON=
-  [ -e "$CONFIG/control-park-stale-bound" ] || return 1
-  [ -n "$task" ] || return 1
+  control_park_stands "$@" || return 1
   park="$STATE/$task.control-parked"
-  [ -f "$park" ] || return 1
-  [ -n "$agent_state" ] \
-    || agent_state=$(fm_backend_agent_state "$(window_backend "$win")" "$win" 2>/dev/null) \
-    || agent_state=unreadable
-  case "$agent_state" in dead|missing) ;; *) return 1 ;; esac
   record=$(cat "$park" 2>/dev/null) || return 1
   age=$(age_of "$park")
   STALE_WAIT_DECLARATION="control-parked:$record|$(fm_wake_signal_sig "$STATE/$task.status" || true)"
-  STALE_PARK_REASON="stale: $win (parked ${age}s ago by fm-control exit, agent $agent_state - rechecked on a long cadence not a wedge; relaunch it, or clean it up once its work has landed)"
+  STALE_PARK_REASON="stale: $win (parked ${age}s ago by fm-control exit, agent $CONTROL_PARK_AGENT - rechecked on a long cadence not a wedge; relaunch it, or clean it up once its work has landed)"
   [ "$age" -lt "$PAUSE_RESURFACE_SECS" ] && return 0
   stale_wait_throttled "$(window_key "$win")" "$STALE_WAIT_DECLARATION"
+}
+
+# Whether that opt-in park applies to this endpoint now: the flag is present, the
+# record stands, and the agent reads dead or missing (left in CONTROL_PARK_AGENT).
+# Touches no throttle and no stale-path state, so the gate-park check
+# (bin/fm-gate-park-lib.sh) shares it with the stale bound above.
+CONTROL_PARK_AGENT=
+control_park_stands() {  # <window> <task> [agent-state]
+  local win=$1 task=$2
+  CONTROL_PARK_AGENT=${3-}
+  [ -e "$CONFIG/control-park-stale-bound" ] || return 1
+  [ -n "$task" ] || return 1
+  [ -f "$STATE/$task.control-parked" ] || return 1
+  [ -n "$CONTROL_PARK_AGENT" ] \
+    || CONTROL_PARK_AGENT=$(fm_backend_agent_state "$(window_backend "$win")" "$win" 2>/dev/null) \
+    || CONTROL_PARK_AGENT=unreadable
+  case "$CONTROL_PARK_AGENT" in dead|missing) return 0 ;; *) return 1 ;; esac
 }
 
 # Check and heartbeat cadence must survive actionable exits and restarts: the
@@ -5648,7 +5659,7 @@ EOF
     # undeclared-idle check must not pre-empt or duplicate that wake.
     if [ "$busy_now" -ne 0 ] && [ "$kind" != secondmate ] && [ -n "$task" ] \
        && ! status_is_paused_or_captain_held "$last" \
-       && gate_park_check "$task" "$key"; then
+       && gate_park_check "$task" "$key" "$w"; then
       fm_wake_append check "$GATE_PARK_KEY" "check: $GATE_PARK_REASON" || exit 1
       wake "check: $GATE_PARK_REASON"
     fi

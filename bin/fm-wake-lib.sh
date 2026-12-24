@@ -2147,7 +2147,8 @@ fm_treehouse_pool_slot() {  # <project-dir> <worktree>
 # this task's or has since been handed to another one. Firstmate therefore keeps
 # its own claim on top: one file naming the task that took the slot, written by
 # bin/fm-spawn.sh under the same project lock that allocates the slot and
-# released by bin/fm-teardown.sh when the slot goes back to the pool. Moving
+# released by bin/fm-teardown.sh when the slot goes back to the pool, unless a
+# stale record still names the slot (teardown_release_slot_claim there). Moving
 # the remaining crewmate spawns onto the durable lease is separate follow-up work.
 #
 # The claim lives at <pool>/<slot>/.fm-slot-owner - a sibling of the repo
@@ -2184,7 +2185,8 @@ fm_treehouse_slot_owner_claim() {  # <worktree> <task-id> <home>
 # Read the claim on a pool slot and compare it with a task id.
 # Sets FM_TREEHOUSE_SLOT_OWNER to one of:
 #   mine   - the claim names this task
-#   other  - the claim names a different task, so the slot was reassigned
+#   other  - the claim names a different task, so the slot was reassigned, and
+#            it may since have been returned with that claim kept
 #   absent - no claim: the slot was taken before claims existed, or returned since
 #   unsafe - a claim file exists but cannot be read as a claim
 # FM_TREEHOUSE_SLOT_OWNER_ID and FM_TREEHOUSE_SLOT_OWNER_HOME carry the recorded

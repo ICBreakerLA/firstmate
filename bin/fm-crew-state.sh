@@ -207,8 +207,18 @@
 #      running/fixing with recent reported activity: a killed or timed-out drive
 #      call is not daemon death, so that claim is answered by steering the crew
 #      to reattach, not by escalating.
+#      A local-only ship's ready report is also judged here, because
+#      bin/fm-merge-local.sh lands only a head that report latched. Once every
+#      rule above leaves the run done, or cancelled with no newer ledger row of
+#      another status, a current `done:` goes through the same named-head gate
+#      as rule 4 and latches its head; a refused one reads blocked. A done run
+#      latches only when its head is this copy's HEAD, since the latch is
+#      permanent and a pipeline fix commit may not be here yet, and never
+#      while the worker is busy; a cancelled run needs an idle worker. A failed,
+#      parked, working, or unprovable reading never latches.
 #   4. No current run for this crew (pre-validation, uninitialized repository,
-#      proven historical head, or kind=scout): fall back to the recorded
+#      a sandbox that has no pipeline, proven historical head, or kind=scout):
+#      fall back to the recorded
 #      backend's pane busy state, then the resolved status declaration
 #      when its verb maps to a recognized run-state. Decision-only events such as
 #      `resolved` never become current state or detail. With config/done-head-latch
@@ -226,7 +236,7 @@
 #      capture as gone. The fallback's own comment owns the per-verdict rules.
 #
 # Read-only apart from bin/fm-dod-lib.sh's local-only done-head latch, which
-# runs only for a Codex pane when config/done-head-latch is set. Always
+# an accepted local-only `done:` takes (rules 3 and 4). Always
 # exits 0 on a successful read regardless of state; exit 2 only on a usage
 # error (no id).
 set -u
@@ -387,10 +397,13 @@ fi
 # which runs when a ready report is registered, and on each watcher sweep when
 # config/pr-register-scan is on, refreshes the same copy before it refuses, so
 # a read after it sees the fetched head.
+accept_ship_done() {
+  fm_dod_accept_ship_done "$KIND" "$(meta_value mode)" "$WT" "$(meta_value project)" \
+    "$LOG_LINE" "$STATE" "$ID" "$META" '' "${FM_CREW_STATE_PINNED_META_COPY:-}"
+}
 emit_ship_status_done() {  # [extra-detail]
   local extra=${1:-} reason
-  if reason=$(fm_dod_accept_ship_done "$KIND" "$(meta_value mode)" "$WT" "$(meta_value project)" \
-    "$LOG_LINE" "$STATE" "$ID" "$META" '' "${FM_CREW_STATE_PINNED_META_COPY:-}"); then
+  if reason=$(accept_ship_done); then
     emit "done" status-log "$(status_line_note "$LOG_LINE")${extra:+${SEP}$extra}"
   fi
   emit blocked status-log "$reason"
@@ -1143,6 +1156,22 @@ nm_run_head_matches_worktree() {
   fm_nm_head_matches_worktree "$WT" "$run_head"
 }
 
+# 0 when the captured `axi status` answer ($RUN_OUT) means this task has no
+# pipeline at all, so there is no run to read and none can be hidden. Only an
+# answer that names neither a run nor a branch is considered. Then either it is
+# exactly one error and that error is the CLI's not-initialized one - matched
+# inside its line, because a terminal prefixes that line with control bytes -
+# or the task's sandbox confirms that it holds no pipeline binary.
+nm_no_pipeline() {
+  [ -z "$(nm_field id)" ] && [ -z "$(nm_field current_branch)" ] || return 1
+  if [ "$(printf '%s\n' "$RUN_OUT" | grep -c 'error: ')" = 1 ] \
+    && printf '%s\n' "$RUN_OUT" \
+      | grep -Eq "error: \"?repo not initialized \(run 'no-mistakes init' first\)\"?[[:space:]]*$"; then
+    return 0
+  fi
+  fm_nm_sandbox_lacks_pipeline "$WT" "$NM_TIMEOUT"
+}
+
 HAVE_RUN=0
 # RUN_SOURCE distinguishes the two ways HAVE_RUN=1 can happen: "full" means
 # $RUN_OUT is real `axi status` TOON with step/gate detail (including a
@@ -1159,7 +1188,7 @@ SELECTED_RUN_ID=""
 # worktree, so skip the lookup for them and read state from pane/log directly.
 if [ "$KIND" = ship ] && [ -n "$CREW_BRANCH" ] && command -v no-mistakes >/dev/null 2>&1; then
   RUN_OUT=$(nm_run axi status)
-  if [ "$(strip_quotes "$(printf '%s\n' "$RUN_OUT" | sed -n 's/^error: //p')")" = "repo not initialized (run 'no-mistakes init' first)" ]; then
+  if [ -n "$RUN_OUT" ] && nm_no_pipeline; then
     RUN_OUT=""
   fi
   if [ -n "$RUN_OUT" ]; then
@@ -1337,6 +1366,30 @@ fi
 
 # --- run-step authoritative path -------------------------------------------
 
+# Judge a local-only ship's current ready report beside a run that already reads
+# done at <run-head> (header rule 3). Emits blocked when the named-head gate
+# refuses the report. Otherwise sets READY_NOTE, which is empty unless the
+# report could not be judged because the run ended on another commit.
+READY_NOTE=""
+local_only_ready_reported() {
+  [ "$KIND" = ship ] && [ "$(meta_value mode)" = local-only ] && [ "$LOG_VERB" = "done" ]
+}
+judge_local_only_ready() {  # <run-head>
+  local head reason
+  READY_NOTE=""
+  local_only_ready_reported || return 0
+  head=$(git -C "$WT" rev-parse --verify HEAD 2>/dev/null) || head=
+  if [ -z "$head" ] || [ "$(fm_nm_resolve_commit "$WT" "${1:-HEAD-unnamed}")" != "$head" ]; then
+    READY_NOTE="${SEP}ready report not recorded: the run ended at ${1:-an unnamed commit}, not at this copy's HEAD"
+    return 0
+  fi
+  # Already recorded: a repeated read takes no lock.
+  [ "$(fm_dod_local_done_head "$META" 2>/dev/null)" != "$head" ] || return 0
+  # A worker still in a turn may commit again; a later read records it.
+  case "$(crew_busy_verdict "$BACKEND_TARGET")" in busy*) return 0 ;; esac
+  reason=$(accept_ship_done) || emit blocked status-log "$reason$RUN_ID_FIELD"
+}
+
 if [ "$HAVE_RUN" = 1 ]; then
   RUN_STATE=working
   RUN_DETAIL=""
@@ -1344,6 +1397,7 @@ if [ "$HAVE_RUN" = 1 ]; then
   CI_STEP_STATUS=""
   CI_LOG_STATE=""
   RUN_STATUS=""
+  RUN_CANCELLED=0
   if [ -n "$RUN_DEAD_DAEMON" ]; then
     # ONE dead-instrument verdict for every route that reaches one. It is set,
     # not emitted, so the status-log reconciliation below still runs: an
@@ -1369,7 +1423,7 @@ if [ "$HAVE_RUN" = 1 ]; then
         else
           RUN_STATE=failed; RUN_DETAIL="run failed"
         fi ;;
-      cancelled) RUN_STATE=unknown; RUN_DETAIL="run cancelled: no verdict" ;;
+      cancelled) RUN_STATE=unknown; RUN_CANCELLED=1; RUN_DETAIL="run cancelled: no verdict" ;;
       *)         RUN_STATE=unknown; RUN_DETAIL="runs list status: $COARSE_STATUS" ;;
     esac
   else
@@ -1402,7 +1456,7 @@ if [ "$HAVE_RUN" = 1 ]; then
           fi ;;
         cancelled)
           if nm_reclassify_failed_run_as_held_green; then :; else
-            RUN_STATE=unknown; RUN_DETAIL="run cancelled: no verdict"
+            RUN_STATE=unknown; RUN_CANCELLED=1; RUN_DETAIL="run cancelled: no verdict"
           fi ;;
         *)             RUN_STATE=unknown; RUN_DETAIL="outcome: $outcome" ;;
       esac
@@ -1437,7 +1491,7 @@ if [ "$HAVE_RUN" = 1 ]; then
           fi ;;
         cancelled)
           if nm_reclassify_failed_run_as_held_green; then :; else
-            RUN_STATE=unknown; RUN_DETAIL="run cancelled: no verdict"
+            RUN_STATE=unknown; RUN_CANCELLED=1; RUN_DETAIL="run cancelled: no verdict"
           fi ;;
         "")             RUN_STATE=working; RUN_DETAIL="run active" ;;
         *)              RUN_STATE=working; RUN_DETAIL="run active ($status)" ;;
@@ -1574,7 +1628,8 @@ if [ "$HAVE_RUN" = 1 ]; then
     if [ "$RUN_STATE" = "failed" ]; then
       case "$LEDGER_STATUS" in
         completed)
-          SUPERSEDED_DETAIL="run superseded by a newer completed run on this branch (earlier $READING_DETAIL)"
+          judge_local_only_ready "$NEWEST_SHA"
+          SUPERSEDED_DETAIL="run superseded by a newer completed run on this branch (earlier $READING_DETAIL)$READY_NOTE"
           [ -z "$SELECTED_RUN_ID" ] \
             || SUPERSEDED_DETAIL="$SUPERSEDED_DETAIL${SEP}earlier run: $SELECTED_RUN_ID"
           TERMINAL_PR=$NEWEST_PR
@@ -1595,6 +1650,25 @@ if [ "$HAVE_RUN" = 1 ]; then
         [ "$NEWEST_ROW_AGREES" = 1 ] || emit unknown run-step \
           "the newest $NEWEST_STATUS ledger row on this branch cannot be bound to the $READING_DETAIL; current state not provable here$RUN_ID_FIELD"
         ;;
+    esac
+  fi
+
+  if [ "$RUN_STATE" = "done" ]; then
+    if [ "$RUN_SOURCE" = coarse ]; then
+      judge_local_only_ready "$NEWEST_SHA"
+    else
+      judge_local_only_ready "$RUN_HEAD"
+    fi
+    RUN_DETAIL="$READING_DETAIL$READY_NOTE$RUN_ID_FIELD"
+  elif [ "$RUN_CANCELLED" = 1 ] && local_only_ready_reported; then
+    # A cancelled run is neither a failure nor an active run, so the ready
+    # report answers unless a newer ledger row says something else. With no
+    # verdict from the run, only an idle worker shows the report is still
+    # current, exactly as in rule 4.
+    runs_list_once
+    NEWEST_ROW=$(fm_nm_runs_newest_for_branch "$CREW_BRANCH" "$RUNS_LIST")
+    case "${NEWEST_ROW%%|*}|$(crew_busy_verdict "$BACKEND_TARGET")" in
+      '|idle '*|'cancelled|idle '*) emit_ship_status_done "$READING_DETAIL$RUN_ID_FIELD" ;;
     esac
   fi
 
@@ -1689,8 +1763,7 @@ if [ "$KIND" != secondmate ]; then
             || [ "$(awk 'NF { l = $0 } END { print l }' "$LOG" 2>/dev/null)" != "$LOG_LINE" ]; then
             emit unknown pane "harness state unavailable ($BUSY_VERDICT)${SEP}work resumed after done"
           fi
-          if DONE_REFUSAL=$(fm_dod_accept_ship_done "$KIND" "$(meta_value mode)" "$WT" "$(meta_value project)" \
-            "$LOG_LINE" "$STATE" "$ID" "$META" '' "${FM_CREW_STATE_PINNED_META_COPY:-}"); then
+          if DONE_REFUSAL=$(accept_ship_done); then
             emit "done" status-log "$(status_line_note "$LOG_LINE")${SEP}harness state unavailable ($BUSY_VERDICT)"
           fi
           emit unknown pane "harness state unavailable ($BUSY_VERDICT)${SEP}done claim refused: $DONE_REFUSAL"

@@ -1203,6 +1203,129 @@ test_stale_record_on_claimed_slot_retires_then_claimant_tears_down() {
   pass "fm-teardown: a stale record on a claimed slot retires, then the claimant tears down"
 }
 
+# A finished ship holding its slot's claim while a shelved task's older record
+# still names the slot. The shelved task is sandboxed, so its only copy of
+# unpushed work is the clone beside its record. The fake tmux answers for the
+# shelved task's pane from files: windows (inventory), command, and path.
+make_shelved_slot_case() {  # <name> <finished> <shelved>
+  local dir id=$2 other=$3
+  dir=$(make_case "$1")
+  mark_case_as_treehouse_pool "$dir"
+  rm -f "${dir:?}/worktree/sentinel"
+  cat > "$dir/fakebin/tmux" <<SH
+#!/usr/bin/env bash
+case "\$*" in
+  list-windows*) cat "$dir/windows" 2>/dev/null; exit 0 ;;
+  *pane_current_command*) cat "$dir/command" 2>/dev/null; exit 0 ;;
+  *pane_current_path*) cat "$dir/path" 2>/dev/null; exit 0 ;;
+  *pane_tty*) exit 0 ;;
+esac
+printf 'tmux %s\n' "\$*" >> "\${FM_RUNTIME_LOG:?}"
+SH
+  fm_write_meta "$dir/home/state/$other.meta" \
+    "window=firstmate:fm-$other" "endpoint_task_id=$other" "worktree=$dir/worktree" \
+    "project=$dir/project" "kind=ship" "mode=no-mistakes" \
+    "sandbox=sbx" "sandbox_name=fm-sbx-aaaaaaaa-shelved-0000"
+  mkdir -p "$dir/home/state/$other.sbx-clone"
+  printf 'unpushed\n' > "$dir/home/state/$other.sbx-clone/work.txt"
+  fm_write_meta "$dir/home/state/$id.meta" \
+    "window=firstmate:fm-$id" "endpoint_task_id=$id" \
+    "worktree=$dir/worktree" "project=$dir/project" "kind=ship" "mode=no-mistakes"
+  cp "$dir/home/state/$other.meta" "$dir/shelved.meta"
+  claim_pool_slot "$dir" "$id"
+  printf '%s\n' "$dir"
+}
+
+run_unforced() {  # <case> <id>
+  FM_HOME="$1/home" FM_ROOT_OVERRIDE="$ROOT" \
+  FM_RUNTIME_LOG="$1/runtime.log" PATH="$1/fakebin:$PATH" \
+    "$TEARDOWN" "$2" > "$1/stdout" 2> "$1/stderr"
+}
+
+test_finished_task_returns_its_slot_past_a_stale_shelved_record() {
+  local dir id=finished-task other=shelved-task next=next-task variant worker rc
+  for variant in pane-elsewhere missing; do
+    dir=$(make_shelved_slot_case "slot-shelved-$variant" "$id" "$other")
+    if [ "$variant" = pane-elsewhere ]; then
+      printf 'fm-%s\n' "$other" > "$dir/windows"
+      printf 'bash\n' > "$dir/command"
+      printf '%s\n' "$dir/project" > "$dir/path"
+    fi
+    rc=0; run_unforced "$dir" "$id" || rc=$?
+    [ "$rc" -eq 0 ] || fail "$variant: a stale shelved record blocked the finished task's cleanup: $(cat "$dir/stderr")"
+    grep -Fq "treehouse <return>" "$dir/runtime.log" || fail "$variant: the finished task's slot was not returned"
+    assert_absent "$dir/home/state/$id.meta" "$variant: the finished task's record was not retired"
+    cmp -s "$dir/shelved.meta" "$dir/home/state/$other.meta" || fail "$variant: the shelved task's record changed"
+    assert_present "$dir/home/state/$other.sbx-clone/work.txt" "$variant: the shelved task's clone was touched"
+    [ ! -e "$dir/home/state/.control-$other.lock" ] || fail "$variant: the shelved task's lifecycle lock was left behind"
+    assert_contains "$(cat "$dir/stderr")" "$other" "$variant: the stale record should be named"
+  done
+
+  # The shelved record's own later cleanup, first with the slot idle, then with
+  # a new task working in it. Neither may return, reset, or kill in the slot.
+  # Dropping the sandbox fields keeps the case on the slot steps alone;
+  # tests/fm-teardown-sandbox.test.sh covers the clone.
+  : > "$dir/runtime.log"
+  : > "$dir/worktree/sentinel"
+  grep -v '^sandbox' "$dir/shelved.meta" > "$dir/home/state/$other.meta"
+  cp "$dir/home/state/$other.meta" "$dir/shelved.meta"
+  run_case "$dir" "$other" > "$dir/stdout" 2> "$dir/stderr" \
+    || fail "cleanup of the shelved record failed on the idle slot: $(cat "$dir/stderr")"
+  assert_present "$dir/worktree/sentinel" "cleanup of the shelved record reset the idle slot"
+  ! grep -Fq "treehouse <return>" "$dir/runtime.log" || fail "cleanup of the shelved record returned the idle slot"
+
+  cp "$dir/shelved.meta" "$dir/home/state/$other.meta"
+  claim_pool_slot "$dir" "$next"
+  ( cd "$dir/worktree" && exec sleep 30 ) &
+  worker=$!
+  rc=0; run_case "$dir" "$other" > "$dir/stdout" 2> "$dir/stderr" || rc=$?
+  kill -0 "$worker" 2>/dev/null || fail "cleanup of the shelved record killed the new task's worker"
+  kill "$worker" 2>/dev/null || true
+  wait "$worker" 2>/dev/null || true
+  [ "$rc" -eq 0 ] || fail "cleanup of the shelved record failed on the retaken slot: $(cat "$dir/stderr")"
+  assert_present "$dir/worktree/sentinel" "cleanup of the shelved record reset the new task's copy"
+  assert_reassigned_slot_left_alone "$dir" "$other" "$next" "shelved record on a retaken slot"
+  pass "fm-teardown: a finished task returns its claimed slot past a stale shelved record, which later leaves the slot alone"
+}
+
+test_shelved_record_not_proved_stale_still_refuses() {
+  local dir id=finished-task other=shelved-task variant holder waited rc
+  for variant in agent-alive pane-in-slot path-unreadable endpoint-unreadable no-endpoint \
+      unverified-backend no-claim unreadable-claim lifecycle-busy; do
+    dir=$(make_shelved_slot_case "slot-unproved-$variant" "$id" "$other")
+    printf 'fm-%s\n' "$other" > "$dir/windows"
+    printf 'bash\n' > "$dir/command"
+    printf '%s\n' "$dir/project" > "$dir/path"
+    holder=
+    case "$variant" in
+      agent-alive) printf 'claude\n' > "$dir/command" ;;
+      pane-in-slot) printf '%s\n' "$dir/worktree" > "$dir/path" ;;
+      path-unreadable) : > "$dir/path" ;;
+      endpoint-unreadable) : > "$dir/command" ;;
+      no-endpoint) printf 'window=\n' >> "$dir/home/state/$other.meta" ;;
+      unverified-backend) printf 'backend=zellij\n' >> "$dir/home/state/$other.meta" ;;
+      no-claim) rm -f "${dir:?}/pool/1/.fm-slot-owner"; : > "$dir/windows" ;;
+      unreadable-claim) printf 'not-a-claim\n' > "$dir/pool/1/.fm-slot-owner"; : > "$dir/windows" ;;
+      lifecycle-busy)
+        : > "$dir/windows"
+        bash -c '. "$1"; fm_lock_try_acquire "$2" || exit 1; : > "$3"; exec sleep 30' _ \
+          "$ROOT/bin/fm-wake-lib.sh" "$dir/home/state/.control-$other.lock" "$dir/lock-held" &
+        holder=$!
+        waited=0
+        while [ ! -e "$dir/lock-held" ] && [ "$waited" -lt 100 ]; do sleep 0.1; waited=$((waited + 1)); done ;;
+    esac
+    cp "$dir/home/state/$other.meta" "$dir/shelved.meta"
+    rc=0; run_case "$dir" "$id" > "$dir/stdout" 2> "$dir/stderr" || rc=$?
+    [ -z "$holder" ] || { kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true; }
+    [ "$rc" -ne 0 ] || fail "$variant: teardown returned a slot whose other record is not proved stale"
+    assert_contains "$(cat "$dir/stderr")" "is also task $other's recorded worktree" "$variant: the refusal names the collision"
+    assert_present "$dir/home/state/$id.meta" "$variant: the finished task's record was removed"
+    cmp -s "$dir/shelved.meta" "$dir/home/state/$other.meta" || fail "$variant: the shelved task's record changed"
+    [ ! -s "$dir/runtime.log" ] || fail "$variant: teardown reached the runtime: $(cat "$dir/runtime.log")"
+  done
+  pass "fm-teardown: a record sharing the slot still refuses, even with --force, unless it is proved stale"
+}
+
 # The two states that must never become a false refusal: the task's own claim,
 # and no claim at all (a slot taken before claims existed, or already returned).
 test_own_and_absent_slot_claims_still_tear_down() {
@@ -1668,6 +1791,8 @@ test_sole_slot_record_still_tears_down
 test_reassigned_pool_slot_finishes_own_cleanup_without_touching_the_slot
 test_reassigned_pool_slot_keeps_claimant_codex_overlay_on_t3
 test_stale_record_on_claimed_slot_retires_then_claimant_tears_down
+test_finished_task_returns_its_slot_past_a_stale_shelved_record
+test_shelved_record_not_proved_stale_still_refuses
 test_own_and_absent_slot_claims_still_tear_down
 test_recorded_endpoint_that_changed_directory_still_tears_down
 test_project_lock_anchors_at_the_local_root_across_home_layouts

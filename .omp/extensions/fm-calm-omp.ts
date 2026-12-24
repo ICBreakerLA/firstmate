@@ -67,6 +67,7 @@ async function loadNativeVisibility(pi: OmpApi): Promise<NativeVisibility> {
 }
 
 export default function (pi: OmpApi): void {
+  if (process.env.FM_TASK_ID) return;
   const extensionDir = dirname(fileURLToPath(import.meta.url));
   const root = resolve(extensionDir, "../..");
   const fmHome = process.env.FM_HOME || process.env.FM_ROOT_OVERRIDE || root;

@@ -313,6 +313,64 @@ test_watcher_ignores_a_busy_worker_at_a_gate() {
   pass "a worker that is still busy is never nudged or reported as parked"
 }
 
+# One watcher over a pane whose foreground command is <command>, given <ticks>
+# tenths of a second to wake. Its output lands in $dir/watch.out.
+control_park_round() { # <dir> <command> <ticks> -> 0 when it woke, 1 when it stayed quiet
+  local dir=$1 command=$2 ticks=$3 rc=0
+  rm -f "$dir"/state/.gate-park-eval-* "$dir/state/.wake-queue"
+  PATH="$dir/fakebin:$PATH" FM_FAKE_TMUX_WINDOW=test:fm-t1 FM_FAKE_TMUX_CAPTURE="$dir/pane.txt" \
+    FM_FAKE_TMUX_CURRENT_COMMAND="$command" FM_FAKE_CREW_STATE="$PARKED_HUMAN" \
+    FM_GATE_PARK_SEND_BIN="$dir/send-stub.sh" FM_TEST_SEND_LOG="$dir/send.log" \
+    FM_HOME="$dir" FM_CONFIG_OVERRIDE="$dir/config" FM_WATCH_HANDLING_SUCCESSOR=1 \
+    FM_STATE_OVERRIDE="$dir/state" FM_CREW_STATE_BIN="$dir/fakebin/fm-crew-state.sh" FM_STALE_ESCALATE_SECS=999 \
+    FM_PAUSE_RESURFACE_SECS=1000 FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 \
+    FM_SECONDMATE_LIVENESS_SECS=99999999 "$WATCH" > "$dir/watch.out" 2>&1 &
+  wait_for_exit "$!" "$ticks" || rc=1
+  return "$rc"
+}
+
+test_control_parked_worker_gate_follows_the_park_cadence() {
+  local dir mode command
+  for mode in off live; do
+    dir=$(make_case "gp-control-park-$mode"); make_send_stub "$dir" >/dev/null
+    mkdir -p "$dir/config"
+    command=zsh
+    [ "$mode" = off ] || { : > "$dir/config/control-park-stale-bound"; command=claude; }
+    printf 'idle prompt' > "$dir/pane.txt"
+    printf 'window=test:fm-t1\nkind=ship\n' > "$dir/state/t1.meta"
+    printf 'parked_at=%s outcome=stopped\n' "$(date +%s)" > "$dir/state/t1.control-parked"
+    control_park_round "$dir" "$command" 100 || fail "[$mode] a fresh park record silenced the gate: $(cat "$dir/watch.out")"
+    grep -F 'worker idle and has not reported it (reattach nudge sent' "$dir/watch.out" >/dev/null \
+      || fail "[$mode] the gate wake changed: $(cat "$dir/watch.out")"
+    [ "$(wc -l < "$dir/send.log")" -eq 1 ] || fail "[$mode] the worker was not nudged once"
+  done
+
+  dir=$(make_case gp-control-park-on); make_send_stub "$dir" >/dev/null
+  mkdir -p "$dir/config"; : > "$dir/config/control-park-stale-bound"
+  printf 'idle prompt' > "$dir/pane.txt"
+  printf 'window=test:fm-t1\nkind=ship\n' > "$dir/state/t1.meta"
+  printf 'parked_at=%s outcome=stopped\n' "$(date +%s)" > "$dir/state/t1.control-parked"
+  control_park_round "$dir" zsh 60 && fail "a stopped worker's gate woke inside the park cadence: $(cat "$dir/watch.out")"
+  compgen -G "$dir/state/.gate-park-eval-*" >/dev/null || fail "the quiet round never reached the gate check"
+
+  touch -d '30 minutes ago' "$dir/state/t1.control-parked"
+  control_park_round "$dir" zsh 100 || fail "the unanswered gate did not come back after the park cadence"
+  grep -F 'gate-parked: t1' "$dir/watch.out" | grep -F 'worker stopped by fm-control exit' | grep -F 'no nudge sent' >/dev/null \
+    || fail "the gate wake does not say the worker was stopped: $(cat "$dir/watch.out")"
+
+  touch -d '10 minutes ago' "$dir"/state/.gate-park-nudged-*
+  printf 'idle prompt, redrawn' > "$dir/pane.txt"
+  control_park_round "$dir" zsh 100 || fail "the gate wake consumed the stale path's own park recheck"
+  grep -F 'stale: test:fm-t1 (parked' "$dir/watch.out" >/dev/null || fail "the park recheck is missing: $(cat "$dir/watch.out")"
+  grep -F 'gate-parked' "$dir/watch.out" >/dev/null && fail "the gate woke twice inside one cadence"
+
+  touch -d '30 minutes ago' "$dir"/state/.gate-park-nudged-*
+  control_park_round "$dir" zsh 100 || fail "the gate did not wake again a cadence later"
+  grep -F 'gate-parked: t1' "$dir/watch.out" >/dev/null || fail "the second cadence woke for something else: $(cat "$dir/watch.out")"
+  [ ! -s "$dir/send.log" ] || fail "an exited agent was nudged: $(cat "$dir/send.log")"
+  pass "a gate behind a worker stopped by fm-control exit wakes once per park cadence without a nudge; without the switch, or with a live agent, nothing changes"
+}
+
 test_new_gate_nudges_once_and_wakes
 test_nudge_is_bounded_to_one_per_interval
 test_slow_state_read_is_bounded
@@ -325,3 +383,4 @@ test_cadence_and_non_gate_states
 test_failed_send_still_wakes_and_says_so
 test_watcher_wakes_on_idle_parked_worker
 test_watcher_ignores_a_busy_worker_at_a_gate
+test_control_parked_worker_gate_follows_the_park_cadence

@@ -4,7 +4,8 @@
 #
 # Sourced by bin/fm-watch.sh, never executed. Requires fm-classify-lib.sh and
 # fm-timeout-lib.sh to be sourced first, and the caller's STATE, SCRIPT_DIR,
-# FM_HOME and FM_CREW_STATE_BIN.
+# FM_HOME and FM_CREW_STATE_BIN; a caller that passes gate_park_check a window
+# also supplies control_park_stands, age_of and PAUSE_RESURFACE_SECS.
 #
 # WHY. A run that parks at an approval or ask-user gate waits for a human-owed
 # answer, but the worker's own bounded drive wait can expire first. The worker
@@ -45,6 +46,14 @@
 # a worker idle at the same gate (or parked at an identical gate again) is
 # nudged again once the interval passes; the caller never asks about a
 # secondmate. A failed or bounded-out send does not stop the wake, which says so.
+#
+# STOPPED ON PURPOSE. When the caller's control_park_stands says bin/fm-control.sh
+# exit stopped this endpoint and the home opted in to that park bound, there is
+# no agent to reattach: no nudge is sent, and the wake waits until
+# PAUSE_RESURFACE_SECS after the park, then fires once per that cadence. The
+# last-nudge marker is the throttle here too, so the stale path's is untouched.
+# The watcher asks only about a pane it could capture, so a gate behind an
+# endpoint that is itself gone gets no wake from here.
 #
 # CADENCE. The state read is the costly one (it may make a bounded no-mistakes
 # call), so it runs for an idle task when its turn-ended touch is newer than the
@@ -117,19 +126,24 @@ EOF
   printf '%s' "$latest"
 }
 
-# gate_park_check <task> <key>: for an idle non-secondmate task. Returns 0 with
-# the wake reason in GATE_PARK_REASON and the wake key in GATE_PARK_KEY (set, not
+# gate_park_check <task> <key> [<window>]: for an idle non-secondmate task.
+# Returns 0 with the wake reason in GATE_PARK_REASON and the wake key in GATE_PARK_KEY (set, not
 # printed, so a caller needs no subshell) when firstmate is owed a wake for a
 # parked gate; returns 1 otherwise.
 gate_park_check() {
-  local task=$1 key=$2 line state src rest part gate='' gate_detail='' run='' human='' detail
+  local task=$1 key=$2 win=${3-} stopped='' line state src rest part gate='' gate_detail='' run='' human='' detail
   local verb answered_at='' park_at=''
   local statusf="$STATE/$task.status"
-  local nudge rc=0
+  local nudge worker='worker idle' rc=0
   gate_park_enabled || return 1
   [ -n "$task" ] || return 1
   gate_park_due "$task" "$key" || return 1
   : > "$STATE/.gate-park-eval-$key" 2>/dev/null || true
+  if [ -n "$win" ] && control_park_stands "$win" "$task"; then
+    stopped=1
+    [ "$(age_of "$STATE/$task.control-parked")" -ge "$PAUSE_RESURFACE_SECS" ] || return 1
+    [ "$(age_of "$STATE/.gate-park-nudged-$key")" -ge "$PAUSE_RESURFACE_SECS" ] || return 1
+  fi
 
   line=$(FM_CREW_STATE_NO_FORGE=1 fm_run_timed "$FM_GATE_PARK_READ_TIMEOUT" \
     "$FM_CREW_STATE_BIN" "$task" 2>/dev/null) || line=
@@ -176,19 +190,24 @@ gate_park_check() {
       ;;
   esac
   : > "$STATE/.gate-park-nudged-$key" || return 1
-  FM_HOME="$FM_HOME" fm_run_timed "$FM_GATE_PARK_SEND_TIMEOUT" \
-    "${FM_GATE_PARK_SEND_BIN:-$SCRIPT_DIR/fm-send.sh}" "$task" "$FM_GATE_PARK_NUDGE" >/dev/null 2>&1 || rc=$?
-  if [ "$rc" -eq 0 ]; then
-    nudge="reattach nudge sent to the worker"
-    fm_hj_record nudge 0 check "gate-parked:$task:$run" "$(date +%s)" "$task"
-  elif fm_timed_out "$rc"; then
-    nudge="reattach nudge timed out (nothing confirmed delivered)"
+  if [ -n "$stopped" ]; then
+    nudge="no nudge sent"
+    worker="worker stopped by fm-control exit"
   else
-    nudge="reattach nudge failed (exit $rc)"
+    FM_HOME="$FM_HOME" fm_run_timed "$FM_GATE_PARK_SEND_TIMEOUT" \
+      "${FM_GATE_PARK_SEND_BIN:-$SCRIPT_DIR/fm-send.sh}" "$task" "$FM_GATE_PARK_NUDGE" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq 0 ]; then
+      nudge="reattach nudge sent to the worker"
+      fm_hj_record nudge 0 check "gate-parked:$task:$run" "$(date +%s)" "$task"
+    elif fm_timed_out "$rc"; then
+      nudge="reattach nudge timed out (nothing confirmed delivered)"
+    else
+      nudge="reattach nudge failed (exit $rc)"
+    fi
   fi
   detail="parked at $gate_detail${human:+, ask-user finding owed by firstmate}"
   # shellcheck disable=SC2034 # output read by the sourcing script
-  GATE_PARK_REASON="gate-parked: $task $detail; worker idle and has not reported it ($nudge); you own any decision, approval or ask-user answer"
+  GATE_PARK_REASON="gate-parked: $task $detail; $worker and has not reported it ($nudge); you own any decision, approval or ask-user answer"
   # shellcheck disable=SC2034 # output read by the sourcing script
   GATE_PARK_KEY="gate-parked:$task:$run"
   return 0

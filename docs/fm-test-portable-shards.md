@@ -10,7 +10,8 @@ Balance hints come from successful Ubuntu CI samples, not from local runs.
 The concurrent isolation proof in [fm-test-isolation-proof.md](fm-test-isolation-proof.md) establishes concurrency safety, not serial CI duration.
 Local timings are not interchangeable with CI timings: platform and machine load can affect each script differently and change their relative weights.
 
-The committed table records the slowest successful `duration_ms` per `tests/*.test.sh` across CI runs [51292705382](https://github.com/ICBreakerLA/firstmate/actions/runs/51292705382), [51302295850](https://github.com/ICBreakerLA/firstmate/actions/runs/51302295850), and [51313373135](https://github.com/ICBreakerLA/firstmate/actions/runs/51313373135), refreshed 2026-12-23.
+For every test the fork has measured, the committed table records the slowest successful `duration_ms` per `tests/*.test.sh` across CI runs [51292705382](https://github.com/ICBreakerLA/firstmate/actions/runs/51292705382), [51302295850](https://github.com/ICBreakerLA/firstmate/actions/runs/51302295850), and [51313373135](https://github.com/ICBreakerLA/firstmate/actions/runs/51313373135), refreshed 2026-12-23.
+Every other test keeps the value upstream recorded, the median successful `duration_ms` across its green main CI runs [47097184207](https://github.com/kunchenguid/firstmate/actions/runs/47097184207), [47088910373](https://github.com/kunchenguid/firstmate/actions/runs/47088910373), [47083511760](https://github.com/kunchenguid/firstmate/actions/runs/47083511760), [46952505319](https://github.com/kunchenguid/firstmate/actions/runs/46952505319), [46917905059](https://github.com/kunchenguid/firstmate/actions/runs/46917905059), [46836205214](https://github.com/kunchenguid/firstmate/actions/runs/46836205214), and [46804713521](https://github.com/kunchenguid/firstmate/actions/runs/46804713521), refreshed 2026-12-03.
 Each script contributes one sample per run, and a script split into slices contributes the sum of its slices in that run.
 A script that runs in a portable lane uses only its portable lane samples, so a dedicated lane that also runs it does not inflate its weight.
 Failed or cancelled scripts are ignored, so a timeout does not become a packing weight; a run whose other jobs failed can still supply successful samples.
@@ -19,6 +20,11 @@ A passing coverage guard does not establish a healthy job duration; refresh the 
 
 A script that skips itself on the portable runner is recorded at that skip duration, which is not a timing claim for the unavailable live integration.
 The native-Windows-only `tests/fm-pi-windows-shell-invocation.test.sh` is one of those; measure its real duration through the focused Git Bash runner.
+
+The `tests/fm-ask-freshness.test.sh` serial hint is provisionally 1000 ms, above the slowest of five successful local macOS arm64 `bin/fm-test-run.sh` samples (613-635 ms) on 2026-11-13, until the next CI refresh replaces it with an Ubuntu timing-artifact median.
+The 2026-12-02 `tests/fm-abacusai-harness.test.sh` serial hint of 15000 ms is provisional pending a Linux CI measurement, lowered so the suite packs into the existing 19 serial shards; local runs took about 35000 ms on Linux arm64 and up to 46979 ms on macOS arm64.
+The 2026-11-30 `tests/fm-abacusai-signals-live-e2e.test.sh` hint of 345 ms is the slowest of three skipped opt-in runs (328-345 ms) on a macOS arm64 host.
+Replace all three with Ubuntu timing-artifact maxima at the next CI refresh; they are not whole-shard CI timing evidence.
 
 ## Parallel lanes
 
@@ -61,7 +67,6 @@ A slice that ran no call fails its shard unless the script declared its own capa
 The coverage guard requires every slice of every split script to be assigned exactly once, and `tests/fm-test-run.test.sh` proves the gate runs each call once and that every split script has at least one call per slice.
 Add a script to the split table only when its calls do not depend on one another's side effects.
 Hints only affect balance: the coverage guard keeps the partition complete and disjoint whatever they say, so a stale hint costs a slower shard rather than lost coverage.
-Balance is still worth keeping current, because enough unmeasured scripts let one shard carry more than twice another shard's real work and reach the job cap while another runner sits idle.
 `bin/fm-test-run.sh --check-coverage` reports the unmeasured share as `serial_unhinted=` and refuses past `PORTABLE_SERIAL_MAX_UNHINTED_PERCENT`.
 The packing target is 15 minutes (`serial_budget_ms=900000`).
 `--check-coverage` refuses a modeled shard above that target unless the shard holds exactly one whole script of at most 20 minutes (1200000 ms); a slice does not qualify, because its script can be split further.
@@ -118,19 +123,29 @@ Its hint-coverage and modeled-budget checks are described in [Portable serial CI
 
 Portable shards, each portable serial shard, and the Herdr lane upload runner-generated timing JSON.
 `bin/fm-test-run.sh --aggregate-json` creates the combined summary artifact.
+The timing-aggregate job then runs `bin/fm-ci-budget-warn.sh`, which emits a GitHub warning annotation (never a failure) when any lane or lint partition's measured command time is at or above 20 minutes.
 `.github/workflows/ci.yml` owns the exact artifact names and aggregation wiring.
 
 ## Lint partitions and end-to-end latency
 
-`bin/fm-lint.sh` owns the canonical CI partitions (`--partition KofN` for N from 2 to 8), each attempting full source-aware ShellCheck analysis and running workflow validation and backend-purity checks.
+`bin/fm-lint.sh` owns the canonical CI partitions, and `.github/workflows/ci.yml` runs eight.
+Each partition attempts full source-aware ShellCheck analysis and runs workflow validation and backend-purity checks.
+Pull requests pass `--changed` so only the canonical-set files changed since the merge-base are analyzed, still with `--external-sources` and full dataflow.
+A change to lint definition files (`bin/fm-lint.sh`, `bin/fm-lint-workflows.sh`, the pinned installers, or `bin/fm-timeout-lib.sh`), including a delete or rename of any of those paths, upgrades that PR to the full canonical set.
+A change to a file that another canonical script sources, found from `# shellcheck source=` directives rather than a hand list, also upgrades to the full set so an unchanged consumer cannot hide a new ShellCheck finding from the PR and then fail the full gate on main.
+A delete or rename of that helper counts, including the old path of a rename.
+Main pushes keep the full canonical gate.
+CI caches the pinned ShellCheck and actionlint binaries and skips the download when the pin is already present.
+`FM_LINT_JOBS=1` stays in force because a second concurrent ShellCheck process does not fit the hosted runner's memory envelope.
 CI requires its per-root bounds, so an unenforceable deadline or address-space limit refuses lint rather than running uncapped; the script header owns the envelope, per-root execution contract, and memory fallback.
-Its `--list-files` interface exposes partition membership; `tests/fm-lint.test.sh` verifies complete/disjoint executed roots, initial analysis flags, and fallback reporting.
+Its `--list-files` interface exposes partition membership; `tests/fm-lint.test.sh` verifies complete/disjoint executed roots, `--changed` source-aware analysis, definition-file upgrades, and fallback reporting.
 The workflow uploads each partition's quiet telemetry plus its per-root lifecycle sidecar to distinguish analysis cost, memory use, and host contention.
-No fast mode, path skips, or paid runner provisioning is part of this layout; more partitions and slices only spread the same checks across more runners.
+No paid runner provisioning is part of this layout; more partitions and slices only spread the same checks across more runners.
 
 The longer-term performance objective remains a complete green run under fifteen minutes including start delay, but one serial script already measures above that on its own.
+That script, `tests/fm-remote-secondmate-lifecycle-e2e.test.sh`, is one sequential fixture lifecycle rather than independently invocable cases, so splitting it would re-run provision, seed, and launch per file and change how the lifecycle is asserted.
 The immediate packing target is the runner's modeled script budget, not a claim that more shards alone can make an indivisible script faster.
-The layout uses long-lived Linux jobs for nineteen serial shards, two parallel lanes (each running four scripts at a time, the bound proven in [fm-test-isolation-proof.md](fm-test-isolation-proof.md)), Herdr, and eight lint partitions, plus short checks and macOS; insufficient shared account capacity can erase the packing gain.
+The layout uses long-lived Linux jobs for nineteen serial shards, two parallel lanes (each running four scripts at a time, the bound proven in [fm-test-isolation-proof.md](fm-test-isolation-proof.md)), Herdr, herdr-core, and eight lint partitions, plus short checks and macOS; insufficient shared account capacity can erase the packing gain.
 Compare complete before/after runs, preserve cancelled and partial-run evidence, and measure a representative normal-run sample before claiming a P95 improvement.
 The workflow retains per-PR supersession and keeps only the newest of close main pushes' runs, without changing the compliance workflow's event semantics.
 

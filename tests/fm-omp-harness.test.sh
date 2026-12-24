@@ -2017,6 +2017,196 @@ EOF
   pass ".omp watch extension: a replayed batch arrives as one summary wake and its sequence still clears the queue"
 }
 
+# omp merges queued follow-ups into one prompt or one text part joined by a
+# blank line. Wakes it consumed that way must each leave the handoff; text that
+# does not carry a wake's full content must leave it untouched. The wakes come
+# from live watcher closes, because a replayed handoff batch is coalesced into
+# one summary wake (test_watch_extension_coalesces_a_session_start_batch).
+test_watch_extension_consumes_wakes_merged_into_one_message() {
+  local scenario repo home out status wakes
+  for scenario in merged-prompt merged-part single partial identical-once identical-both duplicate-events no-match; do
+    repo="$TMP_ROOT/watch-merged-$scenario/repo"; home="$TMP_ROOT/watch-merged-$scenario/home"
+    install_omp_extension_fixture "$repo"
+    mkdir -p "$home/state"
+    cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
+#!/usr/bin/env bash
+[ "${1:-}" = --handling-delivered ] && exit 0
+printf 'arm\n' >> "${FM_ARM_LOG:?}"
+n=$(grep -c '^arm$' "$FM_ARM_LOG")
+printf 'watcher: started pid=%s (beacon 0s) recovery-generation=gen-%s\n' "$$" "$n"
+read -r -a wakes <<< "${WAKES:?}"
+if [ "$n" -le "${#wakes[@]}" ]; then
+  sleep 0.2
+  printf 'signal: omp-merge-%s\n' "${wakes[n - 1]}"
+  exit 0
+fi
+sleep 30
+SH
+    chmod +x "$repo/bin/fm-watch-arm.sh"
+    case "$scenario" in
+      identical-*) wakes='a a' ;;
+      duplicate-events|no-match) wakes='a b' ;;
+      *) wakes='a b c' ;;
+    esac
+    out=$(FM_HOME="$home" FM_ROOT_OVERRIDE="$repo" FM_OMP_ARM_READY_TIMEOUT_MS=3000 SCENARIO="$scenario" \
+      WAKES="$wakes" FM_ARM_LOG="$home/arm.log" \
+      EXT="$repo/.omp/extensions/fm-primary-omp-watch.ts" node --input-type=module 2>&1 <<'EOF'
+import { pathToFileURL } from "node:url";
+import { writeFileSync, readFileSync, existsSync } from "node:fs";
+writeFileSync(`${process.env.FM_HOME}/state/.lock`, `${process.pid}\n`);
+const handoff = `${process.env.FM_HOME}/state/extensions/omp-primary-watch/session-replacement-actionable.json`;
+// Each scenario: the events omp raises after accepting the wakes (text built
+// from those follow-ups), and the wakes that must still ride the replacement
+// handoff afterwards.
+const wakes = process.env.WAKES.split(" ");
+const all = (r) => r.map((x) => x.m).join("\n\n");
+const scenarios = {
+  "merged-prompt": { events: [["before_agent_start", all]], left: [] },
+  "merged-part": { events: [["message_start", all]], left: [] },
+  single: { events: [["before_agent_start", (r) => r[1].m]], left: ["a", "c"] },
+  partial: { events: [["message_start", (r) => `${r[2].m}\n\n${r[0].m}`]], left: ["b"] },
+  "identical-once": { events: [["before_agent_start", (r) => r[0].m]], left: ["a"] },
+  "identical-both": { events: [["before_agent_start", all]], left: [] },
+  "duplicate-events": { events: [["before_agent_start", all], ["message_start", all]], left: [] },
+  "no-match": {
+    events: [
+      ["before_agent_start", () => "hi"],
+      ["message_start", (r) => r[0].m.slice(1)],
+      ["message_start", () => "signal: omp-merge-a"],
+      ["before_agent_start", (r) => r[0].m.slice(0, -1)],
+    ],
+    left: ["a", "b"],
+  },
+};
+const scenario = scenarios[process.env.SCENARIO];
+const handlers = new Map(); const sent = [];
+const pi = {
+  on(e, h) { handlers.set(e, h); },
+  registerCommand() {},
+  registerTool() {},
+  sendUserMessage(m, o) { sent.push({ m, o }); return undefined; },
+};
+const mod = await import(pathToFileURL(process.env.EXT).href);
+mod.default(pi);
+await handlers.get("session_start")({ type: "session_start" }, {});
+for (let i = 0; i < 60 && sent.length < wakes.length; i += 1) await new Promise((r) => setTimeout(r, 100));
+if (sent.length !== wakes.length) throw new Error(`expected ${wakes.length} wakes, saw ${sent.length}: ${JSON.stringify(sent)}`);
+for (const [event, build] of scenario.events) {
+  const text = build(sent);
+  const payload = event === "before_agent_start"
+    ? { type: event, prompt: text }
+    : { type: event, message: { role: "user", content: [{ type: "text", text }] } };
+  await handlers.get(event)(payload, {});
+}
+await handlers.get("session_shutdown")({}, {});
+if (sent.length !== wakes.length) throw new Error(`consumption must not send more follow-ups: ${JSON.stringify(sent.slice(wakes.length))}`);
+const left = existsSync(handoff) ? JSON.parse(readFileSync(handoff, "utf8")).pending.map((p) => p.message.replace("signal: omp-merge-", "")) : [];
+if (left.join(",") !== scenario.left.join(",")) throw new Error(`${process.env.SCENARIO}: handoff kept [${left}], expected [${scenario.left}]`);
+process.exit(0);
+EOF
+)
+    status=$?
+    expect_code 0 "$status" "omp watch extension merged wakes ($scenario): $out"
+    [ -z "$out" ] || fail "omp watch extension merged wakes test printed output ($scenario): $out"
+  done
+  pass ".omp watch extension: every wake omp merged into one message is consumed, and a message without a wake's full text consumes nothing"
+}
+
+# A captain message omp merged with queued wakes is still a captain turn, so it
+# lifts a reached delivery ceiling. Text made only of wakes does not, and
+# neither does the second event omp raises for a message it already consumed.
+# The fixture arm closes only on request, so each step sees one new wake.
+test_watch_extension_captain_text_merged_with_a_wake_lifts_the_ceiling() {
+  local event repo home out status
+  for event in before_agent_start message_start; do
+    repo="$TMP_ROOT/watch-merged-captain-$event/repo"; home="$TMP_ROOT/watch-merged-captain-$event/home"
+    install_omp_extension_fixture "$repo"
+    mkdir -p "$home/state"
+    cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
+#!/usr/bin/env bash
+[ "${1:-}" = --handling-delivered ] && exit 0
+printf 'arm\n' >> "${FM_ARM_LOG:?}"
+n=$(grep -c '^arm$' "$FM_ARM_LOG")
+printf 'watcher: started pid=%s (beacon 0s) recovery-generation=gen-%s\n' "$$" "$n"
+i=0
+while [ ! -e "${FM_HOME:?}/close-$n" ]; do
+  i=$((i + 1)); [ "$i" -lt 600 ] || exit 0
+  sleep 0.05
+done
+printf 'signal: omp-captain-%s\n' "$n"
+SH
+    chmod +x "$repo/bin/fm-watch-arm.sh"
+    out=$(FM_HOME="$home" FM_ROOT_OVERRIDE="$repo" FM_ARM_LOG="$home/arm.log" CAPTAIN_EVENT="$event" \
+      FM_OMP_WAKE_FOLLOWUP_CEILING=50 FM_OMP_WAKE_GLOBAL_CEILING=2 FM_OMP_ARM_READY_TIMEOUT_MS=3000 \
+      EXT="$repo/.omp/extensions/fm-primary-omp-watch.ts" node --input-type=module 2>&1 <<'EOF'
+import { pathToFileURL } from "node:url";
+import { writeFileSync, readFileSync, existsSync } from "node:fs";
+const home = process.env.FM_HOME;
+writeFileSync(`${home}/state/.lock`, `${process.pid}\n`);
+const handlers = new Map(); const sent = [];
+const pi = {
+  on(e, h) { handlers.set(e, h); },
+  registerCommand() {},
+  registerTool() {},
+  sendUserMessage(m) { sent.push(m); return undefined; },
+};
+const mod = await import(pathToFileURL(process.env.EXT).href);
+mod.default(pi);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const arms = () => existsSync(process.env.FM_ARM_LOG)
+  ? readFileSync(process.env.FM_ARM_LOG, "utf8").trim().split("\n").length : 0;
+const waitForArm = async (n) => {
+  for (let i = 0; i < 100 && arms() < n; i += 1) await sleep(50);
+  if (arms() < n) throw new Error(`arm ${n} never started`);
+};
+let closes = 0;
+const closeAndExpect = async (label, kind) => {
+  const before = sent.length;
+  closes += 1;
+  writeFileSync(`${home}/close-${closes}`, "");
+  await waitForArm(closes + 1);
+  if (kind === "suppressed") await sleep(700);
+  else for (let i = 0; i < 100 && sent.length === before; i += 1) await sleep(50);
+  const got = sent.slice(before);
+  const ok = kind === "suppressed" ? got.length === 0
+    : got.length === 1 && got[0].includes(kind === "notice" ? "FOLLOW-UP CEILING REACHED" : `signal: omp-captain-${closes}`);
+  if (!ok) throw new Error(`${label}: expected ${kind}, saw ${JSON.stringify(got)}`);
+};
+const raise = (event, text) => handlers.get(event)(event === "before_agent_start"
+  ? { type: event, prompt: text }
+  : { type: event, message: { role: "user", content: [{ type: "text", text }] } }, {});
+
+await handlers.get("session_start")({ type: "session_start" }, {});
+await waitForArm(1);
+await closeAndExpect("first wake", "raw");
+await closeAndExpect("second wake", "raw");
+await closeAndExpect("ceiling", "notice");
+
+const wakesOnly = `${sent[0]}\n\n${sent[1]}`;
+await raise("before_agent_start", wakesOnly);
+await raise("message_start", wakesOnly);
+await closeAndExpect("after a message made only of wakes", "suppressed");
+
+const captain = `${sent[2]}\n\nplease carry on`;
+await raise(process.env.CAPTAIN_EVENT, captain);
+await closeAndExpect("after a captain message merged with a wake", "raw");
+await closeAndExpect("second wake after the captain", "raw");
+await closeAndExpect("ceiling after the captain", "notice");
+
+await raise("message_start", sent[sent.length - 1]);
+await raise("message_start", captain);
+await closeAndExpect("after the repeated event for the captain message", "suppressed");
+await handlers.get("session_shutdown")({}, {});
+process.exit(0);
+EOF
+)
+    status=$?
+    expect_code 0 "$status" "omp watch extension captain text merged with a wake ($event): $out"
+    [ -z "$out" ] || fail "omp watch extension captain merge test printed output ($event): $out"
+  done
+  pass ".omp watch extension: a captain message merged with a wake lifts the delivery ceiling; wakes alone and a repeated event do not"
+}
+
 test_detection_anchored_name_and_marker_precedence
 test_lock_identity_and_liveness_classification
 test_bun_package_omp_identity_unit_shapes
@@ -2050,3 +2240,5 @@ test_watch_extension_global_ceiling_resumes_when_the_window_rolls
 test_watch_extension_bounds_interleaved_recurring_wakes
 test_watch_extension_journals_flood_source_identity
 test_watch_extension_coalesces_a_session_start_batch
+test_watch_extension_consumes_wakes_merged_into_one_message
+test_watch_extension_captain_text_merged_with_a_wake_lifts_the_ceiling

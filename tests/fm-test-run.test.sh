@@ -752,9 +752,10 @@ test_empty_selection_emits_summary() {
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/fm-test-run-empty.XXXXXX")
   repo="$tmp/repo"
   init_changed_fixture_repo "$repo"
-  printf 'documentation only\n' >"$repo/README.md"
+  # Another README language changes the public documentation, not the runnable suite.
+  cp "$ROOT/README.md" "$ROOT/README.zh-CN.md" "$repo/"
   out=$(cd "$repo" && bin/fm-test-run.sh --changed --base HEAD --json "$tmp/artifacts/timing.json" 2>"$tmp/err") \
-    || fail "empty valid changed selection must pass"
+    || fail "README-only changes must select no behavior tests: $(cat "$tmp/err")"
   printf '%s\n' "$out" | grep -Eq \
     '^FM_TEST_SUMMARY total=0 failed=0 skipped_gate=0 duration_ms=[0-9]+$' \
     || fail "empty selection summary is missing or malformed: $out"
@@ -1246,6 +1247,8 @@ test_portable_serial_hint_coverage_is_reported_and_bounded() {
     || fail "$unhinted of $serial portable serial scripts lack a measured hint; refresh them"
   # A complete partition can still overflow a CI job. Assert the runner's
   # modeled packing target through its executable interface, not source hints.
+  # An indivisible suite may exceed the 15-minute target when it occupies a
+  # shard alone; the guard still refuses a multi-script overflow.
   max=$(printf '%s\n' "$out" | sed -n 's/.*serial_max_ms=\([0-9][0-9]*\).*/\1/p')
   budget=$(printf '%s\n' "$out" | sed -n 's/.*serial_budget_ms=\([0-9][0-9]*\).*/\1/p')
   [ -n "$max" ] && [ -n "$budget" ] \
@@ -2061,6 +2064,59 @@ assert len(doc["scripts"])==3
   pass "aggregate-json merges lane timing artifacts"
 }
 
+test_ci_budget_warn_annotates_over_budget_lanes_without_failing() {
+  local tmp out rc
+  tmp=$(fm_test_tmproot fm-ci-budget-warn)
+  cat >"$tmp/aggregate.json" <<'JSON'
+{
+  "kind": "aggregate",
+  "lanes": [
+    {"selection": "lane=portable-serial-1of18;fail-on-gate-skip=1", "summary": {"duration_ms": 1200000}},
+    {"selection": "lane=portable-parallel-1", "summary": {"duration_ms": 1199999}}
+  ]
+}
+JSON
+  mkdir -p "$tmp/lint"
+  printf 'partition\t2\nwall_seconds\t1200\n' >"$tmp/lint/partition-2.tsv"
+  printf 'partition\t1\nwall_seconds\t1199\n' >"$tmp/lint/partition-1.tsv"
+
+  rc=0
+  out=$(GITHUB_ACTIONS=true bash "$ROOT/bin/fm-ci-budget-warn.sh" \
+    "$tmp/aggregate.json" "$tmp/lint" 2>"$tmp/err") || rc=$?
+  [ "$rc" -eq 0 ] || fail "budget warn must not fail, got $rc"$'\n'"$out"$'\n'"$(cat "$tmp/err")"
+  assert_contains "$out" "::warning title=CI budget::lane portable-serial-1of18 command time was 20.0 minutes, above the 20-minute healthy budget" \
+    "over-budget lane did not emit a GitHub warning annotation"
+  printf '%s\n' "$out" | grep -q 'fail-on-gate-skip' \
+    && fail "budget warning printed runner flags instead of the lane name"$'\n'"$out"
+  assert_contains "$out" "::warning title=CI budget::lint partition 2 command time was 20.0 minutes, above the 20-minute healthy budget" \
+    "over-budget lint partition did not emit a GitHub warning annotation"
+  printf '%s\n' "$out" | grep -q 'portable-parallel-1' \
+    && fail "a lane one millisecond under budget was warned"
+  printf '%s\n' "$out" | grep -q 'lint partition 1' \
+    && fail "a lint partition under budget was warned"
+
+  rc=0
+  out=$(GITHUB_ACTIONS=true bash "$ROOT/bin/fm-ci-budget-warn.sh" \
+    "$tmp/missing.json" 2>"$tmp/missing.err") || rc=$?
+  [ "$rc" -eq 0 ] || fail "missing aggregate must still exit 0, got $rc"
+  assert_contains "$out" "::warning title=CI budget::no aggregate timing JSON" \
+    "missing aggregate did not warn"
+  pass "budget warn annotates 20-minute overruns and never fails the job"
+}
+
+test_jobs_lists_a_portable_parallel_lane() {
+  local tmp rc
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/fm-test-run-jobs-parallel.XXXXXX")
+  set +e
+  "$RUNNER" --jobs 2 --lane portable-parallel-1 --list >"$tmp/out" 2>"$tmp/err"
+  rc=$?
+  set -e
+  [ "$rc" -eq 0 ] || fail "--jobs 2 --lane portable-parallel-1 --list must succeed, got $rc: $(cat "$tmp/err")"
+  [ -s "$tmp/out" ] || fail "portable parallel 1 listed no scripts under --jobs 2"
+  rm -rf "$tmp"
+  pass "--jobs 2 is accepted on a portable parallel lane"
+}
+
 test_list_all_exact_suite_coverage
 test_family_selection
 test_single_script_selection
@@ -2096,6 +2152,7 @@ test_slice_gate_runs_every_call_exactly_once
 test_split_scripts_have_a_call_for_every_slice
 test_portable_serial_shard_lane_refusals
 test_jobs_requires_proven_isolated
+test_jobs_lists_a_portable_parallel_lane
 test_jobs_admits_a_concurrent_safe_family
 test_unmapped_new_test_never_inherits_family_concurrency
 test_changed_shared_fixture_selects_its_readers
@@ -2107,3 +2164,4 @@ test_max_wall_ms_is_a_result_not_advice
 test_jobs_parallel_scheduler_and_failure_propagation
 test_herdr_ci_family_run_has_a_step_timeout
 test_aggregate_json
+test_ci_budget_warn_annotates_over_budget_lanes_without_failing

@@ -1,0 +1,95 @@
+Real bin/ scripts, disposable lab home, real git; tmux/treehouse/sbx absent on this machine.
+
+### A. relaunch shelved task; claim names finished
+
+$ bin/fm-control.sh shelved relaunch --note go
+fm-gate-refuse: gate agent lifecycle permitted only against lab home <lab>
+error: task shelved's recorded pool slot <lab>/pool/1/demo is claimed by task finished (home <lab>), so it is no longer shelved's; refusing to relaunch there; shelved's work is still in its own clone at <lab>/state/shelved.sbx-clone
+exit=1
+[shelved record unchanged]
+[shelved clone intact]
+[slot: fm/finished; claim: task=finished]
+
+### A2. same via fm-spawn
+
+$ bin/fm-spawn.sh shelved --relaunch
+fm-gate-refuse: gate agent lifecycle permitted only against lab home <lab>
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  2 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+error: task shelved's endpoint reads 'unreadable'; a relaunch requires a positively agent-free endpoint (stop the agent first with bin/fm-control.sh shelved exit)
+exit=1
+[shelved record unchanged]
+[shelved clone intact]
+[slot: fm/finished; claim: task=finished]
+
+### B. contrast: relaunch the claimant itself
+
+$ bin/fm-control.sh finished relaunch --note go
+fm-gate-refuse: gate agent lifecycle permitted only against lab home <lab>
+error: task finished's endpoint reads 'unreadable' rather than a positively classified state; refusing to send a lifecycle command into an unattributed endpoint
+error: relaunch of finished failed while stopping the old agent and its state is 'unreadable', so it was not proven stopped; its original instructions were restored and the durable record was retained for recovery
+exit=1
+[finished record unchanged]
+[shelved clone intact]
+[slot: fm/finished; claim: task=finished]
+
+### C. teardown finished --force while shelved endpoint cannot be read
+
+$ bin/fm-teardown.sh finished --force
+fm-gate-refuse: gate agent lifecycle permitted only against lab home <lab>
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+REFUSED: task finished's recorded worktree <lab>/pool/1/demo is also task shelved's recorded worktree.
+The slot's claim is finished's, but shelved's record is not proved stale: shelved's recorded endpoint reads 'unreadable', not dead or missing.
+Returning that pool slot would kill shelved's processes and reset its copy, so nothing was changed - not even with --force.
+Reconcile whichever record is wrong (bin/fm-crew-state.sh finished; bin/fm-crew-state.sh shelved), then re-run teardown.
+exit=1
+[finished record unchanged]
+[shelved clone intact]
+[slot: fm/finished; claim: task=finished]
+
+### D. teardown shelved whose clone holds unsaved work, slot is finished's
+
+$ bin/fm-teardown.sh shelved
+fm-gate-refuse: gate agent lifecycle permitted only against lab home <lab>
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+warning: task shelved's recorded worktree <lab>/pool/1/demo was reassigned to task finished (home <lab>), which claimed that pool slot after this record was written; that slot is no longer shelved's, so its processes, copy, and claim are left untouched and only shelved's own cleanup runs.
+the sandbox clone has uncommitted changes
+REFUSED: the sandbox clone of shelved holds work that is not in the project repository (see above), and shelved's pool slot now belongs to task finished, so it cannot be brought back there; the clone and the slot are untouched. Save the work from <lab>/state/shelved.sbx-clone, or get explicit OK to discard, then --force.
+exit=1
+[shelved record unchanged]
+[shelved clone intact]
+[slot: fm/finished; claim: task=finished]
+
+### E. real no-mistakes, project never set up
+$ no-mistakes axi status
+error: repo not initialized (run 'no-mistakes init' first)
+help[1]: Run `no-mistakes init` to set up the gate in this repository
+exit=1
+
+$ bin/fm-crew-state.sh finished
+state: unknown · source: none · backend unreachable (tmux endpoint state: unreadable)
+exit=0
+
+$ bin/fm-merge-local.sh finished
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+error: missing or malformed local done head for task finished; report readiness before approval
+exit=1
+
+### F. teardown an unsandboxed shelved task; slot is finished's (separate lab)
+$ bin/fm-teardown.sh shelved
+fm-gate-refuse: gate agent lifecycle permitted only against lab home <lab>
+warning: task shelved's recorded worktree <lab>/pool/1/demo was reassigned to task finished (home <lab>), which claimed that pool slot after this record was written; that slot is no longer shelved's, so its processes, copy, and claim are left untouched and only shelved's own cleanup runs.
+error: tmux window firstmate:fm-shelved could not be read after its close, so whether it survived is unknown
+error: the tmux endpoint firstmate:fm-shelved for shelved could not be closed, so it may still be live.
+error: stopping this cleanup without removing the task's records, so the record naming firstmate:fm-shelved is still here to reconcile from.
+error: if a pending backlog close is already recorded for this task, this retention is not durable across a session start. Startup can replay the pending close and remove the retained record. Reconcile the surviving endpoint before then.
+error: rerun teardown once the close can succeed, or rerun with --force to discard this task's records deliberately.
+exit=1
+[shelved record still present]
+[finished record present]
+[slot: fm/finished, owner's unsaved file: wip; claim: task=finished]

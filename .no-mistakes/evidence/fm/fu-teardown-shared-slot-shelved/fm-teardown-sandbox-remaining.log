@@ -1,0 +1,4 @@
+ok - a task record naming a non-fleet sandbox cannot make teardown remove it
+ok - the in-sandbox pipeline is reached before the sandbox is removed
+# all fm-teardown-sandbox tests passed
+exit=0

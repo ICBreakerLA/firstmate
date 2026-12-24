@@ -1,0 +1,7 @@
+ok - only a live sandbox's own answer proves it has no pipeline
+ok - an unbound worktree keeps using the host no-mistakes
+ok - a bound worktree's call becomes sbx exec in the clone
+ok - a missing sandbox is unavailable, not exec'd and not answered by the host
+ok - a sandboxed task never reads the host sqlite inventory
+# all fm-nm-run-lib-sbx tests passed
+exit=0

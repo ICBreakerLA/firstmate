@@ -1,0 +1,13 @@
+new-test_a_reassigned_slot_is_never_written_by_the_bring_back: not ok - clone work found nowhere else must refuse: expected exit 1, got 0 exit=1
+new-test_finished_task_returns_its_slot_past_a_stale_shelved_record: not ok - pane-elsewhere: a stale shelved record blocked the finished task's cleanup: ●━━━━━━━━━━━━━━━━━━━━━━━━ exit=1
+new-test_inactive_reconcile_presents_unrecorded_local_only_done:  exit=0
+new-test_local_only_differing_ready_head_reads_blocked: not ok - passed, lock free: a differing head is refused (missing: 'state: blocked') exit=1
+new-test_local_only_ready_head_needs_the_task_branch: not ok - passed: the unrecorded report is explained (missing: 'not recorded') exit=1
+new-test_local_only_ready_report_survives_a_held_lock: not ok - passed: the unrecorded head is explained (missing: 'ready report not recorded') exit=1
+new-test_local_only_ready_report_without_pipeline_is_recorded: not ok - a sandbox without a pipeline reads its ready report: exec: "no-mistakes": executable file not found (missing: 'state: done') exit=1
+new-test_local_only_ready_report_yields_to_the_run: not ok - fix-commit: the run or the working crew answers (missing: 'ready report not recorded') exit=1
+new-test_missing_pipeline_needs_the_live_sandbox_to_say_so:  exit=0
+new-test_relaunch_accepts_its_own_or_an_unclaimed_slot:  exit=0
+new-test_relaunch_refuses_a_slot_claimed_by_another_task: not ok - control: a slot claimed by another task must refuse a relaunch exit=1
+new-test_sandboxed_local_only_done_run_records_ready_head: not ok - a finished run must not keep the ready head from being recorded (recorded 'nothing', expected 1801bea83646bf6e96e5dc8e48a21dd09774f2b1) exit=1
+new-test_shelved_record_not_proved_stale_still_refuses:  exit=0

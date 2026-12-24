@@ -13,6 +13,9 @@
 # For local-only tasks, the first accepted done head is latched as exactly one
 # local_done_head= full commit id in the live task metadata. Observing done again
 # never changes that identity. Revised work needs a new task/approval record.
+# A head is latched only while the worktree has the task's recorded branch
+# checked out (fm_dod_on_task_branch), so a reused slot cannot supply another
+# task's commit.
 # The optional third argument is the task's full ship-branch name (a project's
 # registered prefix may replace the legacy `fm/` one); it defaults to `fm/<task-id>`
 # and is the immutable task branch rendered in every delivery contract.

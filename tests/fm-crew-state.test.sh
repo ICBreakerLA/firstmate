@@ -5804,6 +5804,94 @@ test_local_only_ready_report_without_pipeline_is_recorded() {
   pass 'a local-only ship whose project has no pipeline gets its ready head recorded'
 }
 
+test_local_only_ready_report_survives_a_held_lock() {
+  local d out scenario lock name
+  for lock in .control-ready.lock .meta-ready.lock; do
+    for scenario in passed coarse superseded cancelled no-run codex; do
+      name="ready-locked-$scenario$lock"
+      make_sandboxed_local_only_case "$name" present
+      d=$TMP_ROOT/$name
+      case "$scenario" in
+        passed) FM_FAKE_AXI_STATUS="$(run_passed fm/ready)" ;;
+        coarse)
+          FM_FAKE_AXI_STATUS="$(run_passed fm/other)"
+          FM_FAKE_RUNS_LIST="  completed  fm/ready  ${FM_FAKE_RUN_HEAD:0:8}  $(ledger_stamp_minutes_ago 1)" ;;
+        superseded)
+          FM_FAKE_AXI_STATUS="$(run_failed fm/ready)"
+          FM_FAKE_RUNS_LIST="  completed  fm/ready  ${FM_FAKE_RUN_HEAD:0:8}  $(ledger_stamp_minutes_ago 1)" ;;
+        cancelled) FM_FAKE_AXI_STATUS="$(run_cancelled fm/ready)" ;;
+        no-run|codex)
+          FM_FAKE_AXI_STATUS=$(cat "$ROOT/tests/captures/no-mistakes-v1.70.1/uninitialized.toon")
+          FM_FAKE_AXI_STATUS_ERROR=1 FM_FAKE_AXI_HOME_ERROR=1 ;;
+      esac
+      if [ "$scenario" = codex ]; then
+        mkdir -p "$d/config"
+        : > "$d/config/done-head-latch"
+        printf 'harness=codex\n' >> "$d/state/ready.meta"
+      fi
+      out=$(
+        . "$ROOT/bin/fm-wake-lib.sh"
+        fm_lock_try_acquire "$d/state/$lock" || exit 1
+        run_crew_state "$d" ready
+        fm_lock_release "$d/state/$lock"
+      ) || fail "$scenario: the fixture could not hold $lock"
+      assert_contains "$out" 'state: done' "$scenario: a held $lock is not a refusal"
+      assert_contains "$out" 'ready report not recorded' "$scenario: the unrecorded head is explained"
+      assert_ready_head "$d" - "$scenario: a held $lock leaves the record alone"
+      out=$(run_crew_state "$d" ready)
+      assert_contains "$out" 'state: done' "$scenario: the next read keeps the verdict"
+      assert_not_contains "$out" 'not recorded' "$scenario: the next read records the head"
+      assert_ready_head "$d" "$FM_FAKE_RUN_HEAD" "$scenario: a later read records the head"
+    done
+  done
+  pass 'a held lock leaves a local-only ready report done and its head for a later read'
+}
+
+test_local_only_differing_ready_head_reads_blocked() {
+  local d out scenario held old
+  for held in free held; do
+    for scenario in passed cancelled no-run; do
+      make_sandboxed_local_only_case "ready-differs-$held-$scenario" present
+      d=$TMP_ROOT/ready-differs-$held-$scenario
+      old=$(git -C "$d/wt" rev-parse HEAD^)
+      printf 'local_done_head=%s\n' "$old" >> "$d/state/ready.meta"
+      case "$scenario" in
+        passed) FM_FAKE_AXI_STATUS="$(run_passed fm/ready)" ;;
+        cancelled) FM_FAKE_AXI_STATUS="$(run_cancelled fm/ready)" ;;
+        no-run)
+          FM_FAKE_AXI_STATUS=$(cat "$ROOT/tests/captures/no-mistakes-v1.70.1/uninitialized.toon")
+          FM_FAKE_AXI_STATUS_ERROR=1 FM_FAKE_AXI_HOME_ERROR=1 ;;
+      esac
+      out=$(
+        . "$ROOT/bin/fm-wake-lib.sh"
+        [ "$held" = free ] || fm_lock_try_acquire "$d/state/.meta-ready.lock" || exit 1
+        run_crew_state "$d" ready
+        [ "$held" = free ] || fm_lock_release "$d/state/.meta-ready.lock"
+      ) || fail "$scenario: the fixture could not hold the record lock"
+      assert_contains "$out" 'state: blocked' "$scenario, lock $held: a differing head is refused"
+      assert_contains "$out" 'differs from the recorded head' "$scenario, lock $held: the refusal is explained"
+      assert_ready_head "$d" "$old" "$scenario, lock $held: the recorded head stands"
+    done
+  done
+  pass 'a ready report that differs from the recorded head reads blocked'
+}
+
+test_inactive_reconcile_presents_unrecorded_local_only_done() {
+  local d
+  make_sandboxed_local_only_case ready-reconciled present
+  d=$TMP_ROOT/ready-reconciled
+  FM_FAKE_AXI_STATUS="$(run_passed fm/ready)"
+  mkdir -p "$d/data" "$d/config"
+  touch -t 202001010000 "$d/state/ready.meta" "$d/state/ready.status"
+  PATH="$d/fakebin:$PATH" FM_HOME="$d" FM_STATE_OVERRIDE="$d/state" FM_DATA_OVERRIDE="$d/data" \
+    FM_CONFIG_OVERRIDE="$d/config" FM_INACTIVE_RECONCILE_SECS=60 FM_INACTIVE_CREW_STATE_BIN="$CREW_STATE" \
+    "$ROOT/bin/fm-inactive-reconcile.sh" scan --startup || fail 'the reconcile scan failed'
+  assert_contains "$(cat "$d/state/.wake-queue" 2>/dev/null)" \
+    'inactive terminal outcome awaiting captain presentation: child=ready state=done' \
+    'the scan must present a finished local-only ship whose head is not recorded yet'
+  pass 'the inactive reconcile scan presents a finished local-only ship it holds the lock of'
+}
+
 make_historical_inventory_case() {
   make_competing_runs_case "$1" completed cancelled
   local d=$TMP_ROOT/$1 gen
@@ -7402,6 +7490,9 @@ test_sandboxed_local_only_done_run_records_ready_head
 test_local_only_ready_report_yields_to_the_run
 test_local_only_ready_head_needs_the_task_branch
 test_local_only_ready_report_without_pipeline_is_recorded
+test_local_only_ready_report_survives_a_held_lock
+test_local_only_differing_ready_head_reads_blocked
+test_inactive_reconcile_presents_unrecorded_local_only_done
 test_historical_inventory_uses_current_pane
 test_historical_inventory_uses_current_status
 test_superseded_cancelled_run_preserves_replacement_gate

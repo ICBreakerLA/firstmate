@@ -211,7 +211,8 @@
 #      bin/fm-merge-local.sh lands only a head that report latched. Once every
 #      rule above leaves the run done, or cancelled with no newer ledger row of
 #      another status, a current `done:` goes through the same named-head gate
-#      as rule 4 and latches its head; a refused one reads blocked. Either run
+#      as rule 4 and latches its head; a refused one reads blocked, while a
+#      held task lock only leaves the head for a later read to latch. Either run
 #      latches only when its head is this copy's HEAD, since the latch is
 #      permanent and a pipeline fix commit may not be here yet, and only when
 #      this copy has the task's recorded branch checked out. A done run never
@@ -398,16 +399,27 @@ fi
 # which runs when a ready report is registered, and on each watcher sweep when
 # config/pr-register-scan is on, refreshes the same copy before it refuses, so
 # a read after it sees the fetched head.
+# Sets DONE_REFUSAL when the gate refuses the claim. A held lock is not a
+# refusal: the claim stands and READY_NOTE says its head is not recorded yet.
+READY_NOTE=""
+DONE_REFUSAL=""
 accept_ship_done() {
-  fm_dod_accept_ship_done "$KIND" "$(meta_value mode)" "$WT" "$(meta_value project)" \
-    "$LOG_LINE" "$STATE" "$ID" "$META" '' "${FM_CREW_STATE_PINNED_META_COPY:-}"
+  local rc=0
+  READY_NOTE=""
+  DONE_REFUSAL=$(fm_dod_accept_ship_done "$KIND" "$(meta_value mode)" "$WT" "$(meta_value project)" \
+    "$LOG_LINE" "$STATE" "$ID" "$META" '' "${FM_CREW_STATE_PINNED_META_COPY:-}") || rc=$?
+  if [ "$rc" = 2 ]; then
+    READY_NOTE="$SEP$DONE_REFUSAL"
+    return 0
+  fi
+  return "$rc"
 }
 emit_ship_status_done() {  # [extra-detail]
-  local extra=${1:-} reason
-  if reason=$(accept_ship_done); then
-    emit "done" status-log "$(status_line_note "$LOG_LINE")${extra:+${SEP}$extra}"
+  local extra=${1:-}
+  if accept_ship_done; then
+    emit "done" status-log "$(status_line_note "$LOG_LINE")$READY_NOTE${extra:+${SEP}$extra}"
   fi
-  emit blocked status-log "$reason"
+  emit blocked status-log "$DONE_REFUSAL"
 }
 
 map_log_state() {  # <line>
@@ -1365,8 +1377,8 @@ fi
 # Judge a local-only ship's current ready report beside a run that already reads
 # done at <run-head> (header rule 3). Emits blocked when the named-head gate
 # refuses the report. Otherwise READY_NOTE is empty unless the report could not
-# be judged; ready_report_matches_run owns those reasons.
-READY_NOTE=""
+# be judged or recorded; ready_report_matches_run and accept_ship_done own those
+# reasons.
 local_only_ready_reported() {
   [ "$KIND" = ship ] && [ "$(meta_value mode)" = local-only ] && [ "$LOG_VERB" = "done" ]
 }
@@ -1384,7 +1396,6 @@ ready_report_matches_run() {  # <run-head>
   fi
 }
 judge_local_only_ready() {  # <run-head>
-  local reason
   READY_NOTE=""
   local_only_ready_reported || return 0
   ready_report_matches_run "$1" || return 0
@@ -1392,7 +1403,7 @@ judge_local_only_ready() {  # <run-head>
   [ "$(fm_dod_local_done_head "$META" 2>/dev/null)" != "$(git -C "$WT" rev-parse --verify HEAD 2>/dev/null)" ] || return 0
   # A worker still in a turn may commit again; a later read records it.
   case "$(crew_busy_verdict "$BACKEND_TARGET")" in busy*) return 0 ;; esac
-  reason=$(accept_ship_done) || emit blocked status-log "$reason$RUN_ID_FIELD"
+  accept_ship_done || emit blocked status-log "$DONE_REFUSAL$RUN_ID_FIELD"
 }
 
 if [ "$HAVE_RUN" = 1 ]; then
@@ -1776,8 +1787,8 @@ if [ "$KIND" != secondmate ]; then
             || [ "$(awk 'NF { l = $0 } END { print l }' "$LOG" 2>/dev/null)" != "$LOG_LINE" ]; then
             emit unknown pane "harness state unavailable ($BUSY_VERDICT)${SEP}work resumed after done"
           fi
-          if DONE_REFUSAL=$(accept_ship_done); then
-            emit "done" status-log "$(status_line_note "$LOG_LINE")${SEP}harness state unavailable ($BUSY_VERDICT)"
+          if accept_ship_done; then
+            emit "done" status-log "$(status_line_note "$LOG_LINE")$READY_NOTE${SEP}harness state unavailable ($BUSY_VERDICT)"
           fi
           emit unknown pane "harness state unavailable ($BUSY_VERDICT)${SEP}done claim refused: $DONE_REFUSAL"
         fi

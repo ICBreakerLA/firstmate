@@ -1192,9 +1192,11 @@ fm_dod_named_head_reachable_outside_worktree() {  # <worktree> <project> <mode> 
 # There is no free-text SHA scan: a SHA that happens to appear in the note is
 # not the named head. 1 when
 # the claim is refused; stdout then holds a one-line reason and no other
-# output. 2 when nothing refuses the claim but a held lock kept its local-only
-# head from being recorded; stdout then holds that one-line note, and a caller
-# that needs the head recorded treats it as a refusal. <state> <id> <meta> supply pr=,
+# output. 2 when nothing refuses the claim but its local-only head was not
+# recorded, because a lock was held or the worktree does not have the task's
+# branch checked out (teardown detaches it before the final report); stdout then
+# holds that one-line note, and a caller that needs the head recorded treats it
+# as a refusal. <state> <id> <meta> supply pr=,
 # pr_head=, and the merge-notified marker; <meta> may be a captured copy
 # (bin/fm-fleet-snapshot.sh), so the marker is read from <state>.
 fm_dod_accept_ship_done() {  # <kind> <mode> <worktree> <project> <line> [<state> <id> <meta> [control-locked|meta-locked] [<pinned-meta-copy>]]
@@ -1247,10 +1249,9 @@ fm_dod_accept_ship_done() {  # <kind> <mode> <worktree> <project> <line> [<state
   fi
   if fm_dod_named_head_reachable_outside_worktree "$wt" "$project" "$mode" "$sha"; then
     if [ "$mode" = local-only ] && [ -n "$meta" ]; then
-      if [ "$(fm_dod_local_done_head "$meta" 2>/dev/null)" != "$sha" ] \
-        && ! fm_dod_on_task_branch "$wt" "$id" "$meta"; then
-        printf '%s\n' "local-only done head not recorded: the worktree does not have this task's recorded branch checked out"
-        return 1
+      if ! grep -q '^local_done_head=' "$meta" && ! fm_dod_on_task_branch "$wt" "$id" "$meta"; then
+        printf '%s\n' "ready report not recorded: the worktree does not have this task's recorded branch checked out"
+        return 2
       fi
       if [ -z "$state" ] || [ -z "$id" ]; then
         pin_rc=1

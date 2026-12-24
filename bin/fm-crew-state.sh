@@ -399,8 +399,8 @@ fi
 # which runs when a ready report is registered, and on each watcher sweep when
 # config/pr-register-scan is on, refreshes the same copy before it refuses, so
 # a read after it sees the fetched head.
-# Sets DONE_REFUSAL when the gate refuses the claim. A held lock is not a
-# refusal: the claim stands and READY_NOTE says its head is not recorded yet.
+# Sets DONE_REFUSAL when the gate refuses the claim. A head the gate could not
+# record is not a refusal: the claim stands and READY_NOTE says why.
 READY_NOTE=""
 DONE_REFUSAL=""
 accept_ship_done() {

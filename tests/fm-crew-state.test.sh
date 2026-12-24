@@ -5738,8 +5738,9 @@ test_local_only_ready_report_yields_to_the_run() {
 }
 
 test_local_only_ready_head_needs_the_task_branch() {
-  local d out scenario
+  local d out scenario want
   for scenario in passed cancelled superseded no-run; do
+    want='state: done'
     make_sandboxed_local_only_case "ready-other-branch-$scenario" present
     d=$TMP_ROOT/ready-other-branch-$scenario
     git -C "$d/wt" checkout -q -b fm/claimant
@@ -5747,7 +5748,8 @@ test_local_only_ready_head_needs_the_task_branch() {
     FM_FAKE_RUN_HEAD=$(git -C "$d/wt" rev-parse HEAD)
     case "$scenario" in
       passed) FM_FAKE_AXI_STATUS="$(run_passed fm/claimant)" ;;
-      cancelled) FM_FAKE_AXI_STATUS="$(run_cancelled fm/claimant)" ;;
+      # A cancelled run holds no verdict, and another branch cannot supply one.
+      cancelled) FM_FAKE_AXI_STATUS="$(run_cancelled fm/claimant)"; want='state: unknown' ;;
       superseded)
         FM_FAKE_AXI_STATUS="$(run_failed fm/claimant)"
         FM_FAKE_RUNS_LIST="  completed  fm/claimant  ${FM_FAKE_RUN_HEAD:0:8}  $(ledger_stamp_minutes_ago 1)" ;;
@@ -5756,6 +5758,7 @@ test_local_only_ready_head_needs_the_task_branch() {
         FM_FAKE_AXI_STATUS_ERROR=1 FM_FAKE_AXI_HOME_ERROR=1 ;;
     esac
     out=$(run_crew_state "$d" ready)
+    assert_contains "$out" "$want" "$scenario: an unrecorded head does not refuse the report"
     assert_contains "$out" 'not recorded' "$scenario: the unrecorded report is explained"
     assert_ready_head "$d" - "$scenario: another branch's commit must not become this task's ready head"
   done
@@ -5830,6 +5833,7 @@ test_local_only_ready_report_survives_a_held_lock() {
         printf 'harness=codex\n' >> "$d/state/ready.meta"
       fi
       out=$(
+        # shellcheck source=/dev/null
         . "$ROOT/bin/fm-wake-lib.sh"
         fm_lock_try_acquire "$d/state/$lock" || exit 1
         run_crew_state "$d" ready
@@ -5863,6 +5867,7 @@ test_local_only_differing_ready_head_reads_blocked() {
           FM_FAKE_AXI_STATUS_ERROR=1 FM_FAKE_AXI_HOME_ERROR=1 ;;
       esac
       out=$(
+        # shellcheck source=/dev/null
         . "$ROOT/bin/fm-wake-lib.sh"
         [ "$held" = free ] || fm_lock_try_acquire "$d/state/.meta-ready.lock" || exit 1
         run_crew_state "$d" ready

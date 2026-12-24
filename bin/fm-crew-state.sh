@@ -211,10 +211,11 @@
 #      bin/fm-merge-local.sh lands only a head that report latched. Once every
 #      rule above leaves the run done, or cancelled with no newer ledger row of
 #      another status, a current `done:` goes through the same named-head gate
-#      as rule 4 and latches its head; a refused one reads blocked. A done run
+#      as rule 4 and latches its head; a refused one reads blocked. Either run
 #      latches only when its head is this copy's HEAD, since the latch is
-#      permanent and a pipeline fix commit may not be here yet, and never
-#      while the worker is busy; a cancelled run needs an idle worker. A failed,
+#      permanent and a pipeline fix commit may not be here yet, and only when
+#      this copy has the task's recorded branch checked out. A done run never
+#      latches while the worker is busy; a cancelled run needs an idle worker. A failed,
 #      parked, working, or unprovable reading never latches.
 #   4. No current run for this crew (pre-validation, uninitialized repository,
 #      a sandbox that has no pipeline, proven historical head, or kind=scout):
@@ -1157,18 +1158,13 @@ nm_run_head_matches_worktree() {
 }
 
 # 0 when the captured `axi status` answer ($RUN_OUT) means this task has no
-# pipeline at all, so there is no run to read and none can be hidden. Only an
-# answer that names neither a run nor a branch is considered. Then either it is
-# exactly one error and that error is the CLI's not-initialized one - matched
-# inside its line, because a terminal prefixes that line with control bytes -
-# or the task's sandbox confirms that it holds no pipeline binary.
+# pipeline at all, so there is no run to read and none can be hidden: it is the
+# CLI's not-initialized error, or it names neither a run nor a branch and the
+# task's sandbox confirms that it holds no pipeline binary.
 nm_no_pipeline() {
+  [ "$(strip_quotes "$(printf '%s\n' "$RUN_OUT" | sed -n 's/^error: //p')")" != "repo not initialized (run 'no-mistakes init' first)" ] \
+    || return 0
   [ -z "$(nm_field id)" ] && [ -z "$(nm_field current_branch)" ] || return 1
-  if [ "$(printf '%s\n' "$RUN_OUT" | grep -c 'error: ')" = 1 ] \
-    && printf '%s\n' "$RUN_OUT" \
-      | grep -Eq "error: \"?repo not initialized \(run 'no-mistakes init' first\)\"?[[:space:]]*$"; then
-    return 0
-  fi
   fm_nm_sandbox_lacks_pipeline "$WT" "$NM_TIMEOUT"
 }
 
@@ -1368,23 +1364,32 @@ fi
 
 # Judge a local-only ship's current ready report beside a run that already reads
 # done at <run-head> (header rule 3). Emits blocked when the named-head gate
-# refuses the report. Otherwise sets READY_NOTE, which is empty unless the
-# report could not be judged because the run ended on another commit.
+# refuses the report. Otherwise READY_NOTE is empty unless the report could not
+# be judged; ready_report_matches_run owns those reasons.
 READY_NOTE=""
 local_only_ready_reported() {
   [ "$KIND" = ship ] && [ "$(meta_value mode)" = local-only ] && [ "$LOG_VERB" = "done" ]
 }
-judge_local_only_ready() {  # <run-head>
-  local head reason
+ready_report_matches_run() {  # <run-head>
+  local head
   READY_NOTE=""
-  local_only_ready_reported || return 0
+  if ! fm_dod_on_task_branch "$WT" "$ID" "$META"; then
+    READY_NOTE="${SEP}ready report not recorded: this copy has $CREW_BRANCH checked out, not the task's recorded branch"
+    return 1
+  fi
   head=$(git -C "$WT" rev-parse --verify HEAD 2>/dev/null) || head=
   if [ -z "$head" ] || [ "$(fm_nm_resolve_commit "$WT" "${1:-HEAD-unnamed}")" != "$head" ]; then
     READY_NOTE="${SEP}ready report not recorded: the run ended at ${1:-an unnamed commit}, not at this copy's HEAD"
-    return 0
+    return 1
   fi
+}
+judge_local_only_ready() {  # <run-head>
+  local reason
+  READY_NOTE=""
+  local_only_ready_reported || return 0
+  ready_report_matches_run "$1" || return 0
   # Already recorded: a repeated read takes no lock.
-  [ "$(fm_dod_local_done_head "$META" 2>/dev/null)" != "$head" ] || return 0
+  [ "$(fm_dod_local_done_head "$META" 2>/dev/null)" != "$(git -C "$WT" rev-parse --verify HEAD 2>/dev/null)" ] || return 0
   # A worker still in a turn may commit again; a later read records it.
   case "$(crew_busy_verdict "$BACKEND_TARGET")" in busy*) return 0 ;; esac
   reason=$(accept_ship_done) || emit blocked status-log "$reason$RUN_ID_FIELD"
@@ -1667,8 +1672,16 @@ if [ "$HAVE_RUN" = 1 ]; then
     # current, exactly as in rule 4.
     runs_list_once
     NEWEST_ROW=$(fm_nm_runs_newest_for_branch "$CREW_BRANCH" "$RUNS_LIST")
+    NEWEST_SHA=${NEWEST_ROW#*|}
+    NEWEST_SHA=${NEWEST_SHA%%|*}
     case "${NEWEST_ROW%%|*}|$(crew_busy_verdict "$BACKEND_TARGET")" in
-      '|idle '*|'cancelled|idle '*) emit_ship_status_done "$READING_DETAIL$RUN_ID_FIELD" ;;
+      '|idle '*|'cancelled|idle '*)
+        [ "$RUN_SOURCE" != coarse ] || RUN_HEAD=$NEWEST_SHA
+        if ready_report_matches_run "$RUN_HEAD" && ready_report_matches_run "${NEWEST_SHA:-$RUN_HEAD}"; then
+          emit_ship_status_done "$READING_DETAIL$RUN_ID_FIELD"
+        fi
+        RUN_DETAIL="$READING_DETAIL$READY_NOTE$RUN_ID_FIELD"
+        ;;
     esac
   fi
 

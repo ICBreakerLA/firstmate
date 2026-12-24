@@ -204,6 +204,8 @@ The worktree and the task's records are unaffected either way.
 - On t3code, `exit` refuses before anything is sent: a T3 thread has no composer for a typed exit command, and T3's `/mcp` tools offer no session stop.
 - `relaunch` additionally requires a backend that can host a replacement agent - tmux, herdr, and rex.
   t3code is refused before anything is stopped: a T3 thread keeps its conversation, so a new turn or a provider change on it continues the same agent rather than launching a fresh one.
+- `relaunch` refuses, before anything is stopped or changed, when the recorded pool slot's owner claim names another task, because teardown would then treat the slot as reassigned and skip its checks on any work done there.
+  The refusal names the claimant and, for a sandboxed task, the clone that still holds its work; the claim is never replaced here, and `fm-spawn --relaunch` applies the same check.
 - An ambiguous or unreadable endpoint state refuses.
   Only a positively classified state acts; a Rex `unreadable` acts only once the absence proof above settles it.
 - `exit`'s composer-empty check, above, is itself a fail-closed boundary that `relaunch` inherits by stopping the old agent through `exit`.

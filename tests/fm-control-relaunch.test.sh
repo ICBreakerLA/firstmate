@@ -485,6 +485,65 @@ test_sandboxed_relaunch_refuses_while_the_clone_holds_unbridged_work() {
 
 # A lane relaunched after its PR was recorded keeps that PR as its record's
 # tail, so the armed merge poll still validates against it.
+move_ship_to_pool_slot() {  # <case-dir> <id> <claimant|->
+  local dir=$1 id=$2 slot="$1/pool/1/wt"
+  mkdir -p "$dir/pool/1"
+  git -C "$dir/proj" worktree move "$dir/wt" "$slot" || fail "could not move the copy into a pool slot"
+  printf '{"worktrees":[{"name":"1","path":"%s"}]}\n' "$slot" > "$dir/pool/treehouse-state.json"
+  replace_recorded_worktree "$dir/home/state/$id.meta" "$slot"
+  printf '%s' "$slot" > "$dir/fake/cwd"
+  [ "$3" = - ] || printf 'task=%s\nhome=%s\n' "$3" "$dir/home" > "$dir/pool/1/.fm-slot-owner"
+}
+
+replace_recorded_worktree() {  # <meta> <worktree>
+  { grep -v '^worktree=' "$1"; printf 'worktree=%s\n' "$2"; } > "$1.new" && mv "$1.new" "$1"
+}
+
+test_relaunch_refuses_a_slot_claimed_by_another_task() {
+  local dir out rc via
+  for via in control spawn sandboxed; do
+    dir=$(new_case "slot-other-$via" slo1)
+    if [ "$via" = sandboxed ]; then
+      add_sandboxed_ship "$dir" slo1
+    else
+      add_ship_task "$dir" slo1 claude
+    fi
+    move_ship_to_pool_slot "$dir" slo1 winner
+    [ "$via" != spawn ] || printf 'zsh' > "$dir/fake/command"
+    cp "$dir/home/state/slo1.meta" "$dir/meta-before"
+    cp "$dir/home/data/slo1/brief.md" "$dir/brief-before"
+    if [ "$via" = spawn ]; then
+      out=$(run_spawn "$dir" slo1 --relaunch); rc=$?
+    else
+      out=$(run_control "$dir" slo1 relaunch --note "carry on"); rc=$?
+    fi
+    [ "$rc" -ne 0 ] || fail "$via: a slot claimed by another task must refuse a relaunch"$'\n'"$out"
+    assert_contains "$out" 'claimed by task winner' "$via: the refusal names the claimant"
+    if [ "$via" = sandboxed ]; then
+      assert_contains "$out" "still in its own clone at $dir/home/state/slo1.sbx-clone" 'the refusal says where the sandboxed work is'
+    fi
+    cmp -s "$dir/meta-before" "$dir/home/state/slo1.meta" || fail "$via: the record must be unchanged"
+    cmp -s "$dir/brief-before" "$dir/home/data/slo1/brief.md" || fail "$via: the instructions must be unchanged"
+    [ ! -s "$dir/fake/literal" ] || fail "$via: nothing may be sent to the endpoint"
+    [ ! -e "$dir/home/state/slo1.control-relaunch" ] || fail "$via: no transaction may be opened"
+    assert_grep 'task=winner' "$dir/pool/1/.fm-slot-owner" "$via: the claim must stay the claimant's"
+  done
+  pass "relaunch: a slot claimed by another task refuses before anything changes"
+}
+
+test_relaunch_accepts_its_own_or_an_unclaimed_slot() {
+  local dir out rc claim
+  for claim in slm1 -; do
+    dir=$(new_case "slot-own" slm1)
+    add_ship_task "$dir" slm1 claude
+    move_ship_to_pool_slot "$dir" slm1 "$claim"
+    out=$(run_control "$dir" slm1 relaunch --note "carry on"); rc=$?
+    expect_code 0 "$rc" "a relaunch with claim '$claim' should succeed"$'\n'"$out"
+    assert_contains "$out" 'relaunched slm1' "claim '$claim': the relaunch is reported"
+  done
+  pass "relaunch: a slot with the task's own claim or none still relaunches"
+}
+
 test_relaunch_keeps_a_recorded_pr_valid_for_the_merge_poll() {
   local dir out rc url=https://github.com/example/repo/pull/7 check
   dir=$(new_case keeps-pr rl44)
@@ -3700,6 +3759,8 @@ test_exit_removes_the_dialog_file_before_releasing_the_lock
 test_same_harness_relaunch_keeps_identity_and_reuses_the_endpoint
 test_sandboxed_relaunch_removes_the_old_vm_and_stays_sandboxed
 test_sandboxed_relaunch_refuses_while_the_clone_holds_unbridged_work
+test_relaunch_refuses_a_slot_claimed_by_another_task
+test_relaunch_accepts_its_own_or_an_unclaimed_slot
 test_relaunch_keeps_a_recorded_pr_valid_for_the_merge_poll
 test_relaunch_drops_the_park_record
 test_direct_spawn_relaunch_drops_the_park_record

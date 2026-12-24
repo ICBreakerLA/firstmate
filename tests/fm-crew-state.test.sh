@@ -5702,7 +5702,7 @@ test_sandboxed_local_only_done_run_records_ready_head() {
 
 test_local_only_ready_report_yields_to_the_run() {
   local d out scenario want
-  for scenario in failed running parked cancelled-busy passed-busy fix-commit; do
+  for scenario in failed running parked cancelled-busy passed-busy fix-commit cancelled-fix-commit cancelled-fix-commit-coarse; do
     make_sandboxed_local_only_case "ready-yields-$scenario" present
     d=$TMP_ROOT/ready-yields-$scenario
     want=
@@ -5717,6 +5717,14 @@ test_local_only_ready_report_yields_to_the_run() {
         # not moved to it, so recording HEAD would drop that commit for good.
         FM_FAKE_RUN_HEAD=$(git -C "$d/wt" commit-tree -p HEAD -m 'pipeline fix' 'HEAD^{tree}')
         FM_FAKE_AXI_STATUS="$(run_passed fm/ready)"; want='ready report not recorded' ;;
+      cancelled-fix-commit)
+        FM_FAKE_RUN_HEAD=$(git -C "$d/wt" commit-tree -p HEAD -m 'pipeline fix' 'HEAD^{tree}')
+        FM_FAKE_AXI_STATUS="$(run_cancelled fm/ready)"; want='ready report not recorded' ;;
+      cancelled-fix-commit-coarse)
+        FM_FAKE_RUN_HEAD=$(git -C "$d/wt" commit-tree -p HEAD -m 'pipeline fix' 'HEAD^{tree}')
+        FM_FAKE_AXI_STATUS="$(run_passed fm/other)"
+        FM_FAKE_RUNS_LIST="  cancelled  fm/ready  ${FM_FAKE_RUN_HEAD:0:8}  $(ledger_stamp_minutes_ago 1)"
+        want='ready report not recorded' ;;
     esac
     case "$scenario" in
       *-busy) "$ROOT/bin/fm-busy-event.sh" apply "$d/state" ready busy \
@@ -5727,6 +5735,40 @@ test_local_only_ready_report_yields_to_the_run() {
     assert_ready_head "$d" - "$scenario: no ready head may be recorded"
   done
   pass 'a failed, active, or unsettled run keeps an old local-only ready report unrecorded'
+}
+
+test_local_only_ready_head_needs_the_task_branch() {
+  local d out scenario
+  for scenario in passed cancelled superseded no-run; do
+    make_sandboxed_local_only_case "ready-other-branch-$scenario" present
+    d=$TMP_ROOT/ready-other-branch-$scenario
+    git -C "$d/wt" checkout -q -b fm/claimant
+    git -C "$d/wt" commit -q --allow-empty -m "another task's work"
+    FM_FAKE_RUN_HEAD=$(git -C "$d/wt" rev-parse HEAD)
+    case "$scenario" in
+      passed) FM_FAKE_AXI_STATUS="$(run_passed fm/claimant)" ;;
+      cancelled) FM_FAKE_AXI_STATUS="$(run_cancelled fm/claimant)" ;;
+      superseded)
+        FM_FAKE_AXI_STATUS="$(run_failed fm/claimant)"
+        FM_FAKE_RUNS_LIST="  completed  fm/claimant  ${FM_FAKE_RUN_HEAD:0:8}  $(ledger_stamp_minutes_ago 1)" ;;
+      no-run)
+        FM_FAKE_AXI_STATUS=$(cat "$ROOT/tests/captures/no-mistakes-v1.70.1/uninitialized.toon")
+        FM_FAKE_AXI_STATUS_ERROR=1 FM_FAKE_AXI_HOME_ERROR=1 ;;
+    esac
+    out=$(run_crew_state "$d" ready)
+    assert_contains "$out" 'not recorded' "$scenario: the unrecorded report is explained"
+    assert_ready_head "$d" - "$scenario: another branch's commit must not become this task's ready head"
+  done
+
+  make_sandboxed_local_only_case ready-named-branch present
+  d=$TMP_ROOT/ready-named-branch
+  git -C "$d/wt" branch -q -m custom/ready
+  printf 'branch=custom/ready\n' >> "$d/state/ready.meta"
+  FM_FAKE_AXI_STATUS="$(run_passed custom/ready)"
+  out=$(run_crew_state "$d" ready)
+  assert_contains "$out" 'state: done' 'a recorded custom branch reads done'
+  assert_ready_head "$d" "$FM_FAKE_RUN_HEAD" 'a recorded custom branch gets its ready head recorded'
+  pass 'a local-only ready head is recorded only from the task branch'
 }
 
 test_local_only_ready_report_without_pipeline_is_recorded() {
@@ -5742,10 +5784,10 @@ test_local_only_ready_report_without_pipeline_is_recorded() {
     assert_ready_head "$d" "$FM_FAKE_RUN_HEAD" 'a sandbox without a pipeline gets its ready head recorded'
   done
 
-  # The CLI's not-initialized error behind the control bytes a terminal adds.
+  # The CLI's own not-initialized error.
   make_sandboxed_local_only_case ready-uninitialized present
   d=$TMP_ROOT/ready-uninitialized
-  FM_FAKE_AXI_STATUS=$(printf '\033]11;?\033\\\033[6n'; sed 's/$/\r/' "$ROOT/tests/captures/no-mistakes-v1.70.1/uninitialized.toon")
+  FM_FAKE_AXI_STATUS=$(cat "$ROOT/tests/captures/no-mistakes-v1.70.1/uninitialized.toon")
   FM_FAKE_AXI_STATUS_ERROR=1 FM_FAKE_AXI_HOME_ERROR=1
   out=$(run_crew_state "$d" ready)
   assert_contains "$out" 'state: done' 'a not-initialized pipeline reads the ready report'
@@ -7358,6 +7400,7 @@ test_uninitialized_busy_worker_uses_pane
 test_uninitialized_idle_worker_uses_status
 test_sandboxed_local_only_done_run_records_ready_head
 test_local_only_ready_report_yields_to_the_run
+test_local_only_ready_head_needs_the_task_branch
 test_local_only_ready_report_without_pipeline_is_recorded
 test_historical_inventory_uses_current_pane
 test_historical_inventory_uses_current_status

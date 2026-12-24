@@ -918,6 +918,14 @@ fm_dod_local_done_head() {  # <meta>
   case ${#value} in 40|64) printf '%s\n' "$value" ;; *) return 1 ;; esac
 }
 
+# 0 when <worktree> has the task's recorded branch checked out (fm/<id> when the
+# record names none), which is the branch bin/fm-merge-local.sh lands.
+fm_dod_on_task_branch() {  # <worktree> <id> <meta>
+  local branch
+  branch=$(fm_dod_meta_value "$3" branch)
+  [ "$(git -C "$1" symbolic-ref --quiet --short HEAD 2>/dev/null)" = "${branch:-fm/$2}" ]
+}
+
 # Latch the head before reporting readiness, not at landing time. Snapshot
 # callers may supply captured meta; compare it with the live record under the
 # existing control/meta locks before publishing to the live owner only. A caller
@@ -1227,6 +1235,11 @@ fm_dod_accept_ship_done() {  # <kind> <mode> <worktree> <project> <line> [<state
   fi
   if fm_dod_named_head_reachable_outside_worktree "$wt" "$project" "$mode" "$sha"; then
     if [ "$mode" = local-only ] && [ -n "$meta" ]; then
+      if [ "$(fm_dod_local_done_head "$meta" 2>/dev/null)" != "$sha" ] \
+        && ! fm_dod_on_task_branch "$wt" "$id" "$meta"; then
+        printf '%s\n' "local-only done head not recorded: the worktree does not have this task's recorded branch checked out"
+        return 1
+      fi
       if [ -z "$state" ] || [ -z "$id" ] \
         || ! fm_dod_pin_local_done_head "$state" "$id" "$meta" "$sha" "$captured" "${9:-}" "${10:-}"; then
         printf '%s\n' "local-only done head could not be recorded or differs from the recorded head; revised work requires a new task/approval record"

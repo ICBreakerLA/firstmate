@@ -166,7 +166,44 @@ test_the_sandbox_is_queried_before_it_is_removed() {
   pass "the in-sandbox pipeline is reached before the sandbox is removed"
 }
 
+# A sandboxed ship whose pool slot now belongs to another task: bringing its
+# clone back would check its branch out in that task's copy.
+test_a_reassigned_slot_is_never_written_by_the_bring_back() {
+  local d rc before clone_head
+  d=$(make_case reassigned)
+  mkdir -p "$d/pool/1"
+  git -C "$d/project" worktree move "$d/wt" "$d/pool/1/project"
+  ln -s pool/1/project "$d/wt"
+  printf '{}\n' >"$d/pool/treehouse-state.json"
+  printf 'task=new-task\nhome=%s\n' "$d" >"$d/pool/1/.fm-slot-owner"
+  git -C "$d/wt" checkout -q --no-track -b fm/new-task origin/main
+  before=$(git -C "$d/wt" rev-parse HEAD)
+  clone_commit "$d" "unpushed worker commit"
+  clone_head=$(git -C "$d/state/task-x1.sbx-clone" rev-parse HEAD)
+
+  # Slot ownership is decided under the home's project lock.
+  FM_HOME="$d" run_teardown "$d"; rc=$?
+  expect_code 1 "$rc" "clone work found nowhere else must refuse"
+  assert_equals fm/new-task "$(git -C "$d/wt" symbolic-ref --short HEAD)" "the new task's copy stays on its branch"
+  assert_equals "$before" "$(git -C "$d/wt" rev-parse HEAD)" "the new task's copy stays on its commit"
+  assert_contains "$(cat "$d/stderr")" "belongs to task new-task" "the refusal names the slot's new owner"
+  assert_equals "$clone_head" "$(git -C "$d/state/task-x1.sbx-clone" rev-parse HEAD)" "the clone keeps its work"
+  assert_not_contains "$(cat "$d/sbx.log")" "rm --force" "the sandbox is kept"
+  assert_present "$d/state/task-x1.meta" "the record is kept"
+
+  # Once the project repository holds the clone's commits, cleanup finishes.
+  git -C "$d/project" fetch -q "$d/state/task-x1.sbx-clone" fm/task-x1:fm/task-x1
+  FM_HOME="$d" run_teardown "$d"; rc=$?
+  expect_code 0 "$rc" "a clone with nothing of its own is cleaned up: $(cat "$d/stderr")"
+  assert_equals fm/new-task "$(git -C "$d/wt" symbolic-ref --short HEAD)" "the new task's copy is still on its branch"
+  assert_equals "$clone_head" "$(git -C "$d/project" rev-parse refs/heads/fm/task-x1)" "the saved work outlives the clone"
+  assert_present "$d/pool/1/.fm-slot-owner" "the new task's claim stays"
+  assert_absent "$d/state/task-x1.sbx-clone" "the finished clone is removed"
+  pass "a sandboxed ship's cleanup never writes to a slot that belongs to another task"
+}
+
 test_a_landed_sandboxed_ship_is_removed_in_order_and_its_files_go
+test_a_reassigned_slot_is_never_written_by_the_bring_back
 test_clone_commits_are_brought_back_and_unlanded_work_wins
 test_uncommitted_clone_work_refuses
 test_force_discards_a_dirty_clone

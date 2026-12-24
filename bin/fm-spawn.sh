@@ -2694,6 +2694,10 @@ if [ "$RELAUNCH" -eq 1 ]; then
     echo "error: task $ID's recorded worktree '${RELAUNCH_WT:-none}' is missing; refusing to relaunch without the local copy its work lives in" >&2
     exit 1
   }
+  relaunch_slot_refusal=$(fm_control_relaunch_slot_owned "$ID" "$RELAUNCH_META" "$STATE") || {
+    echo "error: $relaunch_slot_refusal" >&2
+    exit 1
+  }
   if [ "$KIND" = secondmate ]; then
     FIRSTMATE_HOME=$(fm_meta_get "$RELAUNCH_META" home)
     [ -n "$FIRSTMATE_HOME" ] || FIRSTMATE_HOME=$RELAUNCH_WT

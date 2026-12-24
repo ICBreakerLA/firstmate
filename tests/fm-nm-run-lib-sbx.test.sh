@@ -80,6 +80,22 @@ test_capped_overview_skips_the_host_sqlite_fallback() {
   pass "a sandboxed task never reads the host sqlite inventory"
 }
 
+# Only a live sandbox's own exact answer proves it has no pipeline.
+test_missing_pipeline_needs_the_live_sandbox_to_say_so() {
+  : >"$CALLS"
+  : >"$SBX_LIVE"
+  fm_nm_sandbox_lacks_pipeline "$WT" 5 && fail "an unbound worktree has no sandbox to ask"
+  fm_nm_sandbox_bind "$WT" fm-sbx-aaaaaaaa-t1-0000 "$CLONE" && fail "an unlisted sandbox must not bind live"
+  fm_nm_sandbox_lacks_pipeline "$WT" 5 && fail "a sandbox that is down proves nothing"
+  assert_not_contains "$(cat "$CALLS")" "sbx exec" "asking must not start a stopped VM"
+  printf 'fm-sbx-aaaaaaaa-t1-0000\n' >"$SBX_LIVE"
+  fm_nm_sandbox_bind "$WT" fm-sbx-aaaaaaaa-t1-0000 "$CLONE" || fail "a listed sandbox binds live"
+  fm_nm_sandbox_lacks_pipeline "$WT" 5 && fail "any other text is not evidence"
+  fm_nm_sandbox_unbind
+  pass "only a live sandbox's own answer proves it has no pipeline"
+}
+
+test_missing_pipeline_needs_the_live_sandbox_to_say_so
 test_unbound_worktree_uses_the_host_binary
 test_bound_worktree_runs_in_the_sandbox
 test_an_absent_sandbox_is_never_exec_d_or_replaced_by_the_host

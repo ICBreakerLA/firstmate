@@ -136,18 +136,23 @@
 # cleanup step, teardown verifies record exclusivity: no OTHER task record in
 # this home or any locally registered Firstmate home may name the same live path
 # in its worktree= or home=. One live path with two task records is the reuse
-# collision itself, whichever record is stale. The one exception is a slot whose
-# owner claim (below) names another task: this teardown is then records-only and
-# touches nothing under the slot, so the scan is skipped rather than stranding
-# the stale record and, with it, the claimant's own teardown.
+# collision itself, and the slot's owner claim (below) says which record is
+# stale. A claim naming another task makes this teardown records-only: it
+# touches nothing under the slot, so the scan is skipped. A claim naming this
+# task lets it proceed past another task's worktree= record, but only when
+# stale_slot_record_proved also finds that task stopped; its record, sandbox,
+# and clone are left alone. With no claim, an unreadable one, or any sign that
+# the other task is still in the slot, the collision refuses.
 # That scan alone cannot prove THIS record is the current owner, because the task
 # that took the slot next may leave no record it can reach - its own worker may
 # have exited and its record been cleaned up, or it may live in a home this
 # machine does not register - which is how a released-then-reassigned slot was
 # returned out from under a live worker (observed 2026-09-07). So teardown also
 # reads the slot's own owner claim, written by bin/fm-spawn.sh at the moment the
-# slot is taken and dropped here once it is genuinely returned; bin/fm-wake-lib.sh
-# owns the claim, its location, and its states. A claim naming another task is
+# slot is taken and dropped here once it is genuinely returned (kept while a
+# stale record still names the slot: teardown_release_slot_claim);
+# bin/fm-wake-lib.sh owns the claim, its location, and its states.
+# A claim naming another task is
 # proof of reassignment: the slot is no longer this task's, so teardown warns,
 # names the claimant, and then finishes only this task's own cleanup - endpoint,
 # status, records, checks, backlog - while every step that would read or touch
@@ -155,7 +160,9 @@
 # inspection of it, no branch or hook removal in it, no Treehouse return, and
 # never the other task's claim. Skipping the inspection discards nothing of this
 # task's: whatever unlanded work it had in that slot was already destroyed when
-# the pool handed the slot on. Refusing instead would strand the record, because
+# the pool handed the slot on. A sandboxed task's work is in its own clone
+# instead, so that clone must still pass the check in teardown_sbx_bring_back.
+# Refusing instead would strand the record, because
 # bin/fm-backend.sh's endpoint validation refuses an empty or missing worktree=
 # unconditionally, so there is no line an operator could clear to get past it.
 # A claim that cannot be read proves nothing either way and refuses; inspect or
@@ -2447,6 +2454,8 @@ task_status_is_run_not_found() {  # <status-error> <run-id>
 #      have committed in between; the clone stays on disk until this passes.
 # A scout or --force skips the bridge, as the scratch-worktree and discard
 # rules already allow.
+# When the slot was reassigned to another task, steps 1 and 3 only check the
+# clone against the project repository and never write to the slot.
 TD_SBX=
 TD_SBX_CLONE=
 teardown_sbx_load() {
@@ -2467,6 +2476,14 @@ teardown_sbx_bring_back() {  # <sync: 1 runs the pipeline sync in the sandbox fi
     fm_nm_run_bounded "$WT" "$NM_TEARDOWN_TIMEOUT" axi sync >/dev/null 2>&1 || true
   fi
   fm_nm_sandbox_unbind
+  # fetch-back merges and checks out in $WT, which is another task's copy once
+  # the slot was reassigned. The clone is then only compared with the project
+  # repository, and work found nowhere else refuses instead of being moved.
+  if ! teardown_owns_worktree; then
+    "$SCRIPT_DIR/fm-sbx-bridge.sh" check "$PROJ" "$TD_SBX_CLONE" >&2 && return 0
+    echo "REFUSED: the sandbox clone of $ID holds work that is not in the project repository (see above), and $ID's pool slot now belongs to task $TEARDOWN_SLOT_REASSIGNED_TO, so it cannot be brought back there; the clone and the slot are untouched. Save the work from $TD_SBX_CLONE, or get explicit OK to discard, then --force." >&2
+    return 1
+  fi
   if ! "$SCRIPT_DIR/fm-sbx-bridge.sh" fetch-back "$WT" "$TD_SBX_CLONE" >&2 \
      || ! "$SCRIPT_DIR/fm-sbx-bridge.sh" check "$WT" "$TD_SBX_CLONE" >&2; then
     echo "REFUSED: the sandbox clone of $ID holds work that is not in the worktree repository (see above); the clone and sandbox are kept. Resolve it, or get explicit OK to discard, then --force." >&2
@@ -2776,16 +2793,103 @@ collect_local_firstmate_states() {
   TREEHOUSE_OWNER_STATES=("${FM_LOCAL_FIRSTMATE_STATES[@]}")
 }
 
+# Slots returned while a stale record still names them (canonical paths). Their
+# claim stays in place at return; teardown_release_slot_claim owns why.
+TEARDOWN_STALE_RECORD_SLOTS=()
+
+# 0 when <other-meta>, which names this slot in its worktree=, is proved stale.
+# The caller has already read the slot's claim as <record-id>'s own. The claim is
+# written under the project lock that allocates the slot, so another task's
+# record naming the slot predates that allocation - unless something else says
+# the other task is still there. Everything below must hold; otherwise
+# TEARDOWN_STALE_RECORD_WHY says what is unproved and the caller refuses:
+#   - it is an ordinary task record of the same home under a different id: a
+#     home or secondmate slot is never claimed, a claim cannot tell two records
+#     with one id apart, and another home's endpoint may be on a runtime server
+#     this process cannot see;
+#   - its endpoint reads dead or missing on a backend whose classifier can prove
+#     an agent stopped, and a surviving pane is not sitting in the slot, where
+#     the return would kill it;
+#   - its lifecycle lock is free. The lock is then held until this script exits,
+#     so the other task cannot be relaunched into the slot in between.
+# A sandbox still listed for it proves nothing here: its VM mounts the other
+# task's own clone, never this slot. Only reads; the other task's record,
+# sandbox, and clone are left as they are.
+stale_slot_record_proved() {  # <record-id> <record-state> <other-meta> <slot>
+  local record_id=$1 record_state=$2 other=$3 slot=$4
+  local other_id other_state backend target agent path='' lock held
+  other_id=$(basename "$other" .meta)
+  other_state=$(dirname "$other")
+  TEARDOWN_STALE_RECORD_WHY=
+  if [ "$other_id" = "$record_id" ]; then
+    TEARDOWN_STALE_RECORD_WHY="both records carry the same task id, so the slot's claim cannot tell them apart"
+    return 1
+  fi
+  if ! [ "$other_state" -ef "$record_state" ]; then
+    TEARDOWN_STALE_RECORD_WHY="$other_id belongs to another Firstmate home, whose endpoint cannot be proved stopped from here"
+    return 1
+  fi
+  if [ "$(fm_meta_get "$other" kind)" = secondmate ]; then
+    TEARDOWN_STALE_RECORD_WHY="$other_id is a secondmate, whose home never claims a slot"
+    return 1
+  fi
+  lock="$other_state/.control-$other_id.lock"
+  for held in "${DESCENDANT_LOCK_PATHS[@]+"${DESCENDANT_LOCK_PATHS[@]}"}"; do
+    [ "$held" != "$lock" ] || lock=
+  done
+  if [ -n "$lock" ]; then
+    if ! fm_lock_try_acquire "$lock"; then
+      TEARDOWN_STALE_RECORD_WHY="a lifecycle action is running for $other_id"
+      return 1
+    fi
+    DESCENDANT_LOCK_PATHS+=("$lock")
+  fi
+  backend=$(fm_backend_of_meta "$other")
+  target=$(fm_backend_target_of_meta "$other")
+  if [ -z "$target" ] || ! fm_backend_capable "$backend" state-verified; then
+    TEARDOWN_STALE_RECORD_WHY="$other_id's recorded endpoint cannot be proved stopped"
+    return 1
+  fi
+  agent=$(fm_backend_agent_state "$backend" "$target")
+  case "$agent" in
+    missing) return 0 ;;
+    dead) ;;
+    *)
+      TEARDOWN_STALE_RECORD_WHY="$other_id's recorded endpoint reads '$agent', not dead or missing"
+      return 1
+      ;;
+  esac
+  fm_backend_source "$backend" || true
+  case "$backend" in
+    tmux) path=$(fm_backend_tmux_current_path "$target" 2>/dev/null) || path= ;;
+    herdr) path=$(fm_backend_herdr_current_path "$target" 2>/dev/null) || path= ;;
+    rex) path=$(fm_backend_rex_current_path "$target" "fm-$other_id" 2>/dev/null) || path= ;;
+  esac
+  [ -z "$path" ] || path=$(canonical_existing_dir "$path") || path=
+  case "$path" in
+    '')
+      TEARDOWN_STALE_RECORD_WHY="$other_id's pane is still open and its directory cannot be read"
+      return 1
+      ;;
+    "$slot"|"$slot"/*)
+      TEARDOWN_STALE_RECORD_WHY="$other_id's pane is still open in that slot"
+      return 1
+      ;;
+  esac
+  return 0
+}
+
 require_exclusive_worktree_slot_record() {
   local record_meta=$1 record_id=$2 record_state=$3 worktree=$4
-  local slot state_dir other other_id field other_path other_slot
+  local slot state_dir other other_id field other_path other_slot owner why
   slot=$(canonical_existing_dir "$worktree") || return 0
   # A slot whose owner claim names another task was reassigned, so this record's
   # teardown is records-only and touches nothing under it; another record naming
   # the slot is then no hazard, and refusing would strand this stale record and
   # block the claimant's own teardown behind it.
   fm_treehouse_slot_owner_state "$slot" "$record_id"
-  [ "$FM_TREEHOUSE_SLOT_OWNER" != other ] || return 0
+  owner=$FM_TREEHOUSE_SLOT_OWNER
+  [ "$owner" != other ] || return 0
   collect_local_firstmate_states "$record_state" || return 1
   for state_dir in "${TREEHOUSE_OWNER_STATES[@]}"; do
     for other in "$state_dir"/*.meta; do
@@ -2801,13 +2905,36 @@ require_exclusive_worktree_slot_record() {
         [ -n "$other_path" ] || continue
         other_slot=$(canonical_existing_dir "$other_path") || continue
         [ "$other_slot" = "$slot" ] || continue
+        why=
+        if [ "$owner" = mine ] && [ "$field" = worktree ]; then
+          if stale_slot_record_proved "$record_id" "$record_state" "$other" "$slot"; then
+            echo "notice: task $other_id's record still names pool slot $slot, but the slot's claim is $record_id's and $other_id no longer runs there; that record is stale and is left untouched." >&2
+            TEARDOWN_STALE_RECORD_SLOTS+=("$slot")
+            continue
+          fi
+          why=$TEARDOWN_STALE_RECORD_WHY
+        fi
         echo "REFUSED: task $record_id's recorded worktree $slot is also task $other_id's recorded $field." >&2
+        [ -z "$why" ] || echo "The slot's claim is $record_id's, but $other_id's record is not proved stale: $why." >&2
         echo "Returning that pool slot would kill $other_id's processes and reset its copy, so nothing was changed - not even with --force." >&2
         echo "Reconcile whichever record is wrong (bin/fm-crew-state.sh $record_id; bin/fm-crew-state.sh $other_id), then re-run teardown." >&2
         return 1
       done
     done
   done
+}
+
+# Drop a returned slot's claim, unless a stale record still names the slot. That
+# record's own cleanup would read an absent claim as its own slot and reset or
+# return whatever is there by then, so the spent claim stays: it reads as another
+# task's, which keeps that cleanup off the slot until the next spawn replaces it.
+teardown_release_slot_claim() {  # <worktree> <task-id>
+  local slot stale
+  slot=$(canonical_existing_dir "$1") || slot=$1
+  for stale in "${TEARDOWN_STALE_RECORD_SLOTS[@]+"${TEARDOWN_STALE_RECORD_SLOTS[@]}"}"; do
+    [ "$stale" != "$slot" ] || return 0
+  done
+  fm_treehouse_slot_owner_release "$1" "$2"
 }
 
 require_exclusive_task_worktree_slot() {
@@ -3769,7 +3896,7 @@ cleanup_firstmate_home_children() {
           fm_treehouse_pool_slot "$child_proj" "$child_wt" && child_pool_slot=1
           if teardown_treehouse_return "$child_wt" "$child_proj" "child worktree"; then
             [ "$child_pool_slot" = 0 ] || teardown_note_dirty_return "$child_wt"
-            fm_treehouse_slot_owner_release "$child_wt" "$child_id"
+            teardown_release_slot_claim "$child_wt" "$child_id"
           else
             child_return_rc=$?
             if [ "$child_return_rc" -eq "$TEARDOWN_TREEHOUSE_LOCK_REFUSED" ]; then
@@ -4294,10 +4421,13 @@ elif [ -d "$WT" ] && [ "$KIND" != secondmate ]; then
   # it here - and only after a return that succeeded - keeps a returned slot
   # unclaimed until its next holder claims it, and leaves the claim in place
   # whenever the return did not actually happen.
-  fm_treehouse_slot_owner_release "$WT" "$ID"
+  wt_claim=$(fm_treehouse_slot_owner_marker "$WT") || wt_claim=
+  teardown_release_slot_claim "$WT" "$ID"
   if [ "$wt_pool_slot" = 1 ]; then
     teardown_note_dirty_return "$WT"
     teardown_destroy_pool_slot "$WT" "$PROJ" "worktree"
+    # A destroyed slot is not there to protect, so a claim kept for it goes too.
+    [ -z "$wt_claim" ] || [ -e "$WT" ] || rm -f "$wt_claim"
   fi
 fi
 

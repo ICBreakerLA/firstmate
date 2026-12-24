@@ -715,3 +715,23 @@ fm_control_harness_turnend_auth_path() {  # <harness> <token>
     *) return 0 ;;
   esac
 }
+
+# Refuse a relaunch into a pool slot whose owner claim names another task:
+# teardown reads that claim as reassignment and would skip every check on work
+# done there. Prints the reason and returns 1; a secondmate home and a copy
+# outside a pool carry no claim. The caller has sourced bin/fm-wake-lib.sh and
+# bin/fm-sbx-lib.sh.
+fm_control_relaunch_slot_owned() {  # <id> <meta> <state-dir>
+  local id=$1 meta=$2 state=$3 wt clone where=''
+  [ "$(fm_meta_get "$meta" kind)" != secondmate ] || return 0
+  wt=$(fm_meta_get "$meta" worktree)
+  fm_treehouse_pool_slot "$(fm_meta_get "$meta" project)" "$wt" || return 0
+  fm_treehouse_slot_owner_state "$wt" "$id"
+  [ "$FM_TREEHOUSE_SLOT_OWNER" = other ] || return 0
+  if [ "$(fm_meta_get "$meta" sandbox)" = sbx ]; then
+    clone=$(fm_sbx_clone_dir "$state" "$id")
+    [ ! -d "$clone" ] || where="; $id's work is still in its own clone at $clone"
+  fi
+  printf '%s\n' "task $id's recorded pool slot $wt is claimed by task $FM_TREEHOUSE_SLOT_OWNER_ID${FM_TREEHOUSE_SLOT_OWNER_HOME:+ (home $FM_TREEHOUSE_SLOT_OWNER_HOME)}, so it is no longer $id's; refusing to relaunch there$where"
+  return 1
+}

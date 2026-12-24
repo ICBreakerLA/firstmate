@@ -13,6 +13,9 @@
 # For local-only tasks, the first accepted done head is latched as exactly one
 # local_done_head= full commit id in the live task metadata. Observing done again
 # never changes that identity. Revised work needs a new task/approval record.
+# A head is latched only while the worktree has the task's recorded branch
+# checked out (fm_dod_on_task_branch), so a reused slot cannot supply another
+# task's commit.
 # The optional third argument is the task's full ship-branch name (a project's
 # registered prefix may replace the legacy `fm/` one); it defaults to `fm/<task-id>`
 # and is the immutable task branch rendered in every delivery contract.
@@ -918,6 +921,14 @@ fm_dod_local_done_head() {  # <meta>
   case ${#value} in 40|64) printf '%s\n' "$value" ;; *) return 1 ;; esac
 }
 
+# 0 when <worktree> has the task's recorded branch checked out (fm/<id> when the
+# record names none), which is the branch bin/fm-merge-local.sh lands.
+fm_dod_on_task_branch() {  # <worktree> <id> <meta>
+  local branch
+  branch=$(fm_dod_meta_value "$3" branch)
+  [ "$(git -C "$1" symbolic-ref --quiet --short HEAD 2>/dev/null)" = "${branch:-fm/$2}" ]
+}
+
 # Latch the head before reporting readiness, not at landing time. Snapshot
 # callers may supply captured meta; compare it with the live record under the
 # existing control/meta locks before publishing to the live owner only. A caller
@@ -925,6 +936,8 @@ fm_dod_local_done_head() {  # <meta>
 # meta lock is taken; one already holding the live meta lock passes meta-locked
 # and retains its locks. A snapshot may request a private copy of newly pinned
 # metadata so it can compose its observation without reopening the live record.
+# Returns 2 when a held lock left an unpinned head unrecorded, which refuses
+# nothing: a later call can still record it.
 fm_dod_pin_local_done_head() (  # <state> <id> <meta> <sha> <captured-meta> [control-locked|meta-locked] [<pinned-meta-copy>]
   local state=$1 id=$2 meta=$3 sha=$4 captured=$5 script_dir live control='' lock='' tmp='' pinned
   script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -935,18 +948,23 @@ fm_dod_pin_local_done_head() (  # <state> <id> <meta> <sha> <captured-meta> [con
   # shellcheck source=/dev/null
   . "$script_dir/fm-backlog-transition-lib.sh"
   live="$state/$id.meta"
+  pin_without_lock() {
+    [ -f "$live" ] && [ -w "$state" ] || return 1
+    grep -q '^local_done_head=' "$live" || return 2
+    [ "$(fm_dod_local_done_head "$live")" = "$sha" ]
+  }
   case "${6:-}" in
     meta-locked) ;;
     control-locked)
       lock=$(fm_meta_lock_path "$live") || return 1
-      fm_lock_try_acquire "$lock" || return 1
+      fm_lock_try_acquire "$lock" || { pin_without_lock; return; }
       ;;
     *)
       control="$state/.control-$id.lock"
       lock=$(fm_meta_lock_path "$live") || return 1
-      fm_lock_try_acquire "$control" || return 1
+      fm_lock_try_acquire "$control" || { pin_without_lock; return; }
       trap 'fm_lock_release "$control" || true' EXIT
-      fm_lock_try_acquire "$lock" || return 1
+      fm_lock_try_acquire "$lock" || { pin_without_lock; return; }
       ;;
   esac
   trap '[ -z "$tmp" ] || rm -f -- "$tmp"; [ -z "$lock" ] || fm_lock_release "$lock" || true; [ -z "$control" ] || fm_lock_release "$control" || true' EXIT
@@ -1174,11 +1192,15 @@ fm_dod_named_head_reachable_outside_worktree() {  # <worktree> <project> <mode> 
 # There is no free-text SHA scan: a SHA that happens to appear in the note is
 # not the named head. 1 when
 # the claim is refused; stdout then holds a one-line reason and no other
-# output. <state> <id> <meta> supply pr=,
+# output. 2 when nothing refuses the claim but its local-only head was not
+# recorded, because a lock was held or the worktree does not have the task's
+# branch checked out (teardown detaches it before the final report); stdout then
+# holds that one-line note, and a caller that needs the head recorded treats it
+# as a refusal. <state> <id> <meta> supply pr=,
 # pr_head=, and the merge-notified marker; <meta> may be a captured copy
 # (bin/fm-fleet-snapshot.sh), so the marker is read from <state>.
 fm_dod_accept_ship_done() {  # <kind> <mode> <worktree> <project> <line> [<state> <id> <meta> [control-locked|meta-locked] [<pinned-meta-copy>]]
-  local kind=$1 mode=$2 wt=$3 project=$4 line=$5 state=${6:-} id=${7:-} meta=${8:-} url sha gerrit captured=''
+  local kind=$1 mode=$2 wt=$3 project=$4 line=$5 state=${6:-} id=${7:-} meta=${8:-} url sha gerrit captured='' pin_rc=0
   fm_dod_should_gate_ship_done "$kind" "$mode" "$line" || return 0
   if [ "$mode" = local-only ] && [ -n "$meta" ]; then
     captured=$(cat "$meta") || return 1
@@ -1227,8 +1249,20 @@ fm_dod_accept_ship_done() {  # <kind> <mode> <worktree> <project> <line> [<state
   fi
   if fm_dod_named_head_reachable_outside_worktree "$wt" "$project" "$mode" "$sha"; then
     if [ "$mode" = local-only ] && [ -n "$meta" ]; then
-      if [ -z "$state" ] || [ -z "$id" ] \
-        || ! fm_dod_pin_local_done_head "$state" "$id" "$meta" "$sha" "$captured" "${9:-}" "${10:-}"; then
+      if ! grep -q '^local_done_head=' "$meta" && ! fm_dod_on_task_branch "$wt" "$id" "$meta"; then
+        printf '%s\n' "ready report not recorded: the worktree does not have this task's recorded branch checked out"
+        return 2
+      fi
+      if [ -z "$state" ] || [ -z "$id" ]; then
+        pin_rc=1
+      else
+        fm_dod_pin_local_done_head "$state" "$id" "$meta" "$sha" "$captured" "${9:-}" "${10:-}" || pin_rc=$?
+      fi
+      if [ "$pin_rc" = 2 ]; then
+        printf '%s\n' "ready report not recorded: the task record is locked, a later read records it"
+        return 2
+      fi
+      if [ "$pin_rc" != 0 ]; then
         printf '%s\n' "local-only done head could not be recorded or differs from the recorded head; revised work requires a new task/approval record"
         return 1
       fi

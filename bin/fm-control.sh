@@ -1405,9 +1405,10 @@ settle_sandbox_exit() {
 }
 
 do_relaunch() {
-  local exit_result state note_line
+  local exit_result state note_line slot_refusal
   local -a spawn_args
 
+  slot_refusal=$(fm_control_relaunch_slot_owned "$ID" "$META" "$STATE") || die "$slot_refusal"
   require_state_verified_backend relaunch
   fm_control_backend_relaunch_supported "$BACKEND" \
     || die "task $ID runs on the $BACKEND backend, where a thread keeps its conversation and a new turn or provider change continues the same agent, so no fresh replacement can be launched into its endpoint; 'interrupt' ends its turn, and a fresh task needs a teardown and a new dispatch"

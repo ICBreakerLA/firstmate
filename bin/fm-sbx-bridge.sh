@@ -31,7 +31,9 @@
 #   fm-sbx-bridge.sh check <worktree> <clone>
 #       Exit 0 only when the clone has no uncommitted work and every local
 #       branch tip is already present in the worktree repository; otherwise
-#       print each reason and exit 1.
+#       print each reason and exit 1. It writes nothing to <worktree>, so
+#       teardown passes the project repository there when the task's own slot
+#       was reassigned.
 #
 # Exit: 0 success, 1 refusal or failure with the reason on stderr.
 set -u

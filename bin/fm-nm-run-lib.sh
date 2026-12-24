@@ -143,6 +143,22 @@ fm_nm_run_bounded() {  # <dir> <timeout_secs> <args...>
   fi
 }
 
+# 0 only when the bound sandbox itself answers that it has no no-mistakes
+# binary, which is how bin/fm-spawn.sh launches every sandboxed ship whose mode
+# is not no-mistakes. What `sbx exec` prints for a missing command, and on which
+# stream, is not Firstmate's to rely on, so the question is put to the VM's own
+# shell and only its exact answer counts: a VM that is down, a failed or
+# timed-out call, or any other text is not evidence and returns 1.
+fm_nm_sandbox_lacks_pipeline() {  # <dir> <timeout_secs>
+  local out
+  fm_nm_sandbox_bound "$1" && [ "$FM_NM_SBX_UP" = 1 ] || return 1
+  # shellcheck disable=SC2016 # Expanded by the VM's shell, not this one.
+  out=$(fm_nm_bounded "$1" "$2" sbx exec "$FM_NM_SBX_NAME" sh -c \
+    'if command -v no-mistakes >/dev/null 2>&1; then echo pipeline=present; else echo pipeline=absent; fi' \
+    2>/dev/null) || return 1
+  [ "$(fm_nm_trim "$out")" = pipeline=absent ]
+}
+
 fm_nm_run_checked() {  # <dir> <timeout_secs> <args...>
   fm_nm_run_bounded "$@" 2>/dev/null
 }

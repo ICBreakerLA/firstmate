@@ -99,6 +99,9 @@ jobs:
           # bound (wall deadline or memory rlimit) cannot be enforced here.
           FM_LINT_REQUIRE_BOUNDS: '1'
           FM_LINT_JOBS: '1'
+          # Pin the full per-root cap; the host-derived default would shrink it
+          # on this runner and drop source following for the largest scripts.
+          FM_LINT_ROOT_MEMORY_KIB: '16777216'
           FM_LINT_CHANGED: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: |
           set -eu

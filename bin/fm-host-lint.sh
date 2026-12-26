@@ -32,7 +32,9 @@
 #
 # Exit status: 0 every partition clean (verdict APPROVE), 1 findings (verdict
 # FIX), 3 a partition could not be judged (verdict INCOMPLETE, answer nothing),
-# 2 usage or setup error.
+# 4 no findings but some script passed only through one of bin/fm-lint.sh's
+# memory fallbacks (verdict APPROVE-REDUCED, naming each script and what was
+# skipped), 2 usage or setup error.
 #
 # Usage (worker, inside its clone, when its pipeline applied a lint fix that only
 # the sandbox gate repo holds):
@@ -174,6 +176,7 @@ bad=0
 unjudged=0
 findings=
 others=
+reduced=
 k=1
 while [ "$k" -le "$PARTS" ]; do
   rc=$(cat "$LOGS/$k.rc" 2>/dev/null || echo 99)
@@ -182,6 +185,9 @@ while [ "$k" -le "$PARTS" ]; do
     /SC[0-9]+ \((error|warning|info|style)\):/ {
       s = $0; sub(/^[^S]*/, "", s); printf "%s:%s %s\n", file, line, s
     }' "$LOGS/$k.log")
+  # fm-lint.sh prints one such line for each script whose fallback passed.
+  r=$(sed -n 's/^fm-lint: \(.*\) hit the memory ceiling .*; fallback passed with \(.*\)$/\1: \2/p' "$LOGS/$k.log")
+  [ -z "$r" ] || reduced="$reduced$r"$'\n'
   case "$rc" in
     0) clean=$((clean + 1)) ;;
     1)
@@ -211,6 +217,10 @@ if [ -n "$findings" ]; then
   printf '%s' "$findings" | sed 's/^/  /'
 fi
 [ -z "$others" ] || { echo "other failures:"; printf '%s' "$others"; }
+if [ -n "$reduced" ]; then
+  echo "reduced analysis (passed only through a memory fallback, script: what was skipped):"
+  printf '%s' "$reduced" | sed 's/^/  /'
+fi
 
 if [ "$unjudged" -gt 0 ]; then
   echo "verdict: INCOMPLETE - do not answer the gate; inspect the logs and re-run"
@@ -220,6 +230,12 @@ elif [ "$bad" -gt 0 ]; then
   echo "answer to send (fix): host lint at ${HEAD:0:12} found the findings listed above; fix them: $(printf '%s' "$findings" | sed 's/^/  /' | tr '\n' ';' | sed 's/;$//')$( [ -z "$others" ] || printf ' (also: lint failed outside ShellCheck findings, see %s)' "$KEPT")"
   echo "send with: no-mistakes axi respond --action fix --findings <lint finding ids> --instructions \"<the answer above>\""
   exit 1
+elif [ -n "$reduced" ]; then
+  reduced_list=$(printf '%s' "$reduced" | tr '\n' ';' | sed 's/;$//; s/;/; /g')
+  echo "verdict: APPROVE-REDUCED - not a clean approval; reduced analysis only for: $reduced_list"
+  echo "answer to send (approve, if full analysis of these scripts can wait for CI): host lint at ${HEAD:0:12} has no findings, but these scripts got reduced analysis only: $reduced_list; approve the lint gate"
+  echo "send with: no-mistakes axi respond --action approve"
+  exit 4
 else
   echo "verdict: APPROVE"
   echo "answer to send (approve): host lint at ${HEAD:0:12} is clean on all $PARTS partitions; approve the lint gate"

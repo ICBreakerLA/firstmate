@@ -97,6 +97,48 @@ test_findings_yield_fix_text_with_file_and_line() {
   pass "findings print the fix answer with file:line"
 }
 
+test_memory_fallback_passes_are_never_a_plain_approve() {
+  have_lint_tools || { pass "skipped reduced analysis (pinned ShellCheck/actionlint not installed)"; return; }
+  FIX_HOME=$TMP/reduced-home
+  mkdir -p "$FIX_HOME/state" "$TMP/fakebin-reduced"
+  local clone=$FIX_HOME/state/t7.sbx-clone out rc verdict
+  make_fixture "$clone"
+  # ok.sh runs out of memory only while following sources; b.sh runs out until
+  # dataflow analysis is off too. Everything else reaches the real ShellCheck.
+  cat > "$TMP/fakebin-reduced/shellcheck" <<'SH'
+#!/usr/bin/env bash
+case " $* " in
+  *" --external-sources "*bin/ok.sh*) exit 251 ;;
+  *" --extended-analysis=false "*) ;;
+  *bin/backends/b.sh*) exit 251 ;;
+esac
+exec "$FM_REAL_SHELLCHECK" "$@"
+SH
+  chmod +x "$TMP/fakebin-reduced/shellcheck"
+  lint_reduced() {
+    out=$(FM_REAL_SHELLCHECK=$(command -v shellcheck) PATH="$TMP/fakebin-reduced:$PATH" \
+      GITHUB_ACTIONS='' CI='' run_host_lint t7 --partitions 2 --parallel 2 2>&1); rc=$?
+    verdict=$(printf '%s\n' "$out" | grep '^verdict: ')
+  }
+
+  lint_reduced
+  expect_code 4 "$rc" "reduced analysis"
+  assert_contains "$verdict" "verdict: APPROVE-REDUCED" "a reduced pass has its own verdict"
+  assert_contains "$verdict" "bin/ok.sh: cross-file codes excluded (SC1091" "the no-source fallback is named with what it skipped"
+  assert_contains "$verdict" "bin/backends/b.sh: extended analysis off" "the dataflow fallback is named with what it skipped"
+  assert_not_contains "$verdict" "tests/t.sh" "a fully analyzed script is not listed as reduced"
+  assert_not_contains "$out" "is clean on all" "the answer does not claim a clean lint"
+
+  write_bad_script "$clone/bin/bad.sh"
+  git -C "$clone" add -A
+  git -C "$clone" commit -qm bad
+  lint_reduced
+  expect_code 1 "$rc" "findings outrank reduced analysis"
+  assert_contains "$verdict" "verdict: FIX" "findings still ask for a fix"
+  assert_contains "$out" "bin/ok.sh: cross-file codes excluded" "reduced scripts are still listed beside findings"
+  pass "a pass through either memory fallback is named and never a plain approve"
+}
+
 test_uncommitted_edits_are_reported_not_linted() {
   have_lint_tools || { pass "skipped uncommitted (pinned ShellCheck/actionlint not installed)"; return; }
   FIX_HOME=$TMP/dirty-home
@@ -313,6 +355,7 @@ test_rerun_leaves_other_green_workflows_alone() {
 test_help_describes_both_commands
 test_clean_head_yields_approve_text_and_changes_nothing_else
 test_findings_yield_fix_text_with_file_and_line
+test_memory_fallback_passes_are_never_a_plain_approve
 test_uncommitted_edits_are_reported_not_linted
 test_exported_pipeline_patch_is_linted_on_top_of_the_head
 test_export_with_nothing_to_export_says_so

@@ -70,8 +70,8 @@
 # (FM_LINT_ROOT_SECONDS, default 1200), a terminate-then-kill cleanup grace
 # (FM_LINT_ROOT_GRACE, default 5), and a per-process address-space limit
 # (FM_LINT_ROOT_MEMORY_KIB, default the smaller of 16777216 = 16 GiB and 75% of
-# the host's MemTotal, of virtual address space per analysis process; CI pins
-# the 16 GiB value). The sizing rationale and RSS reduction threshold
+# the host's memory - MemTotal, or a lower cgroup memory.max - of virtual
+# address space per analysis process; CI pins the 16 GiB value). The sizing rationale and RSS reduction threshold
 # live beside ROOT_MEMORY_KIB below. This is not a resident-memory ceiling;
 # check aggregate runner RSS in CI. The watchdog uses the shared
 # bin/fm-timeout-lib.sh group-kill pattern, so a deadline or an interrupt
@@ -95,8 +95,11 @@
 # replace the failed attempt's output; peak RSS is the maximum of all attempts.
 # Outside CI, a root that still fails on memory without source following is
 # retried a last time with extended dataflow analysis off, under the same
-# deadline and reporting rules; the output names the reduced analysis. CI never
-# takes that retry, so it stays the owner of the dataflow checks.
+# deadline and reporting rules. It also excludes SC2086, which ShellCheck
+# reports on known-safe values once dataflow is off. CI never takes that retry,
+# so it stays the owner of the dataflow checks. Every reduced pass prints one
+# "fm-lint: <root> hit the memory ceiling ...; fallback passed with <what was
+# skipped>" line, which bin/fm-host-lint.sh reads for its verdict.
 #
 # Per-root evidence is incremental: workers append begin/end records (root,
 # mode, shard, start, end, duration, final exit status, reason, peak RSS when
@@ -349,6 +352,7 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
   local fallback_secs arg last_out=$root_out last_err=$root_err
   local final_follow_sources=${FM_LINT_INTERNAL_FOLLOW_SOURCES:-1}
   local shard_out="$output_dir/shard.$shard_index.out"
+  local excluded=${FM_LINT_INTERNAL_EXCLUDE:-}
   local -a attempt_args=("${FM_LINT_WORKER_ARGS[@]}") fallback_args
   start_ms=$(fm_lint_now_ms)
   if [ -n "${FM_LINT_INTERNAL_ROOTS_LOG:-}" ]; then
@@ -387,6 +391,7 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
     fm_lint_exec_root "$path" "$fallback_out" "$fallback_err" "$fallback_rss" \
       "$fallback_secs" "${fallback_args[@]}"
     attempt_args=("${fallback_args[@]}")
+    excluded=$LOCAL_NOX_EXCLUDE
     final_follow_sources=0
     last_out=$fallback_out
     last_err=$fallback_err
@@ -413,10 +418,16 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
       fallback_out="$output_dir/root.$shard_index.$index.nodataflow.out"
       fallback_err="$output_dir/root.$shard_index.$index.nodataflow.err"
       fallback_rss="$output_dir/root.$shard_index.$index.nodataflow.rss"
+      excluded=${excluded:+$excluded,}SC2086
+      fallback_args=()
+      for arg in "${attempt_args[@]}"; do
+        case "$arg" in --exclude=*) ;; *) fallback_args+=("$arg") ;; esac
+      done
+      fallback_args+=("--exclude=$excluded" --extended-analysis=false)
       printf 'fm-lint: %s hit the memory ceiling with dataflow analysis (rc=%s); retried without it' \
         "$path" "$invocation_rc" >> "$shard_out"
       fm_lint_exec_root "$path" "$fallback_out" "$fallback_err" "$fallback_rss" \
-        "$fallback_secs" "${attempt_args[@]}" --extended-analysis=false
+        "$fallback_secs" "${fallback_args[@]}"
       last_out=$fallback_out
       last_err=$fallback_err
       invocation_rc=$FM_LINT_LAST_RC
@@ -424,7 +435,7 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
       rss_kib=$(fm_lint_max_root_rss "$rss_kib" "$(fm_lint_root_rss "$fallback_rss")")
       if [ "$reason" = ok ]; then
         reason=memory-fallback
-        printf '; fallback passed with extended analysis off, CI still runs it\n' >> "$shard_out"
+        printf '; fallback passed with extended analysis off and codes excluded (%s)\n' "$excluded" >> "$shard_out"
       else
         printf '; fallback reason=%s rc=%s\n' "$reason" "$invocation_rc" >> "$shard_out"
       fi
@@ -882,15 +893,23 @@ done
 
 # The per-root address-space cap defaults to what this host can hold; the sizing
 # rationale is beside the envelope below. A host without a readable
-# /proc/meminfo keeps the ceiling. FM_LINT_MEMINFO_FILE substitutes the file for
-# tests.
+# /proc/meminfo keeps the ceiling. A container's cgroup limit counts when it is
+# lower, because /proc/meminfo there shows the whole machine.
+# FM_LINT_MEMINFO_FILE and FM_LINT_CGROUP_MAX_FILE substitute the files for tests.
 ROOT_MEMORY_CEILING_KIB=16777216
 ROOT_MEMORY_KIB=${FM_LINT_ROOT_MEMORY_KIB:-}
 if [ -z "$ROOT_MEMORY_KIB" ]; then
-  ROOT_MEMORY_KIB=$(awk -v ceiling="$ROOT_MEMORY_CEILING_KIB" '
-    $1 == "MemTotal:" && $2 > 0 { cap=int($2 * 3 / 4) }
-    END { print (cap > 0 && cap < ceiling) ? cap : ceiling }
-  ' "${FM_LINT_MEMINFO_FILE:-/proc/meminfo}" 2>/dev/null) || ROOT_MEMORY_KIB=$ROOT_MEMORY_CEILING_KIB
+  # An unreadable file contributes nothing; "max" means no cgroup limit.
+  ROOT_MEMORY_KIB=$({
+    cat "${FM_LINT_MEMINFO_FILE:-/proc/meminfo}"
+    sed 's/^/cgroup_max /' "${FM_LINT_CGROUP_MAX_FILE:-/sys/fs/cgroup/memory.max}"
+  } 2>/dev/null | awk -v ceiling="$ROOT_MEMORY_CEILING_KIB" '
+    function limit(kib) { kib=int(kib * 3 / 4); if (kib > 0 && kib < cap) cap=kib }
+    BEGIN { cap=ceiling }
+    $1 == "MemTotal:" { limit($2) }
+    $1 == "cgroup_max" && $2 ~ /^[0-9]+$/ { limit($2 / 1024) }
+    END { print cap }
+  ')
 fi
 if [ -z "$JOBS" ]; then
   JOBS=2
@@ -1237,7 +1256,7 @@ fi
 ROOT_SECONDS=${FM_LINT_ROOT_SECONDS:-1200}
 ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # At most 16 GiB of virtual address space per analysis process, and at most 75%
-# of MemTotal so a small host refuses the allocation before the kernel kills.
+# of the host's memory so a small host refuses the allocation before the kernel kills.
 # CI pins 16 GiB because 75% of its runner is about the 12 GiB cap that failed
 # below. ulimit -v caps
 # address space, not resident memory; ShellCheck's GHC runtime reserves about

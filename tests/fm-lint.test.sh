@@ -2353,35 +2353,41 @@ test_root_memory_cap_follows_the_host() {
     pass "SKIP (host cannot enforce the bounded envelope): host-derived cap check"
     return
   fi
-  local tmp fakebin fixture out total override bounded cap jobs
+  local tmp fakebin fixture out total cgroup override bounded cap jobs
   tmp=$(fm_test_tmproot fm-lint-host-cap)
   fakebin=$(fm_fakebin "$tmp")
   fixture="$tmp/clean.sh"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture"
   fm_lint_stub_shellcheck "$fakebin" "$tmp/stub.log"
 
-  # MemTotal, override, required bounds -> recorded cap and default jobs.
-  while read -r total override bounded cap jobs; do
+  # MemTotal, cgroup memory.max in bytes, override, required bounds -> recorded
+  # cap and default jobs.
+  while read -r total cgroup override bounded cap jobs; do
     [ "$override" != - ] || override=
     printf 'MemFree: 1 kB\nMemTotal: %s kB\n' "$total" > "$tmp/meminfo"
     [ "$total" != none ] || rm -f "$tmp/meminfo"
+    printf '%s\n' "$cgroup" > "$tmp/cgroup"
+    [ "$cgroup" != none ] || rm -f "$tmp/cgroup"
     out=$(PATH="$fakebin:$PATH" GITHUB_ACTIONS='' CI='' FM_LINT_JOBS='' \
       FM_LINT_MEMINFO_FILE="$tmp/meminfo" FM_LINT_ROOT_MEMORY_KIB="$override" \
-      FM_LINT_REQUIRE_BOUNDS="$bounded" \
+      FM_LINT_CGROUP_MAX_FILE="$tmp/cgroup" FM_LINT_REQUIRE_BOUNDS="$bounded" \
       "$LINT" --telemetry "$tmp/lint.tsv" "$fixture" 2>&1) \
-      || fail "a clean root failed (MemTotal=$total override=$override bounded=$bounded)"$'\n'"$out"
+      || fail "a clean root failed (MemTotal=$total cgroup=$cgroup override=$override bounded=$bounded)"$'\n'"$out"
     assert_grep $'root_memory_limit_kib\t'"$cap" "$tmp/lint.tsv" \
-      "MemTotal=$total override=$override bounded=$bounded did not apply a cap of $cap"
+      "MemTotal=$total cgroup=$cgroup override=$override bounded=$bounded did not apply a cap of $cap"
     assert_grep $'jobs\t'"$jobs" "$tmp/lint.tsv" \
-      "MemTotal=$total override=$override bounded=$bounded did not default to $jobs job(s)"
+      "MemTotal=$total cgroup=$cgroup override=$override bounded=$bounded did not default to $jobs job(s)"
   done <<'CASES'
-4000000 - 1 3000000 1
-4000000 - 0 3000000 1
-67108864 - 1 16777216 2
-67108864 - 0 unbounded 2
-4000000 16777216 1 16777216 2
-67108864 2000000 0 2000000 1
-none - 1 16777216 2
+4000000 none - 1 3000000 1
+4000000 none - 0 3000000 1
+67108864 none - 1 16777216 2
+67108864 max - 0 unbounded 2
+67108864 4096000000 - 0 3000000 1
+4000000 68719476736 - 1 3000000 1
+4000000 none 16777216 1 16777216 2
+67108864 none 2000000 0 2000000 1
+none none - 1 16777216 2
+none 4096000000 - 1 3000000 1
 CASES
   pass "the per-root cap defaults to 75% of host memory up to 16 GiB and honors the override"
 }
@@ -2471,7 +2477,7 @@ SH
   [ "$(cat "$tmp/attempts")" = "$(printf '%s\n' \
     "--norc --external-sources -- $fixture" \
     "--norc --exclude=SC1091,SC2034,SC2153,SC2329 -- $fixture" \
-    "--norc --exclude=SC1091,SC2034,SC2153,SC2329 --extended-analysis=false -- $fixture")" ] \
+    "--norc --exclude=SC1091,SC2034,SC2153,SC2329,SC2086 --extended-analysis=false -- $fixture")" ] \
     || fail "the retries did not narrow the analysis one step at a time"$'\n'"$(cat "$tmp/attempts")"
   assert_contains "$out" "fallback passed with extended analysis off" \
     "the reduced analysis was not disclosed"
@@ -2483,6 +2489,31 @@ SH
   run_nodataflow true 0
   [ "$rc" -eq 251 ] || fail "CI passed a root without dataflow analysis (exit $rc)"$'\n'"$out"
   assert_no_grep '--extended-analysis=false' "$tmp/attempts" "CI took the dataflow-free retry"
+
+  if pinned_ready; then
+    # A known-integer value is clean to full analysis, but ShellCheck reports
+    # SC2086 on it once dataflow is off; the retry must not fail clean code.
+    local real_shellcheck
+    real_shellcheck=$(command -v shellcheck)
+    cat > "$fakebin/shellcheck" <<'SH'
+#!/usr/bin/env bash
+case " $* " in
+  *" --version "*|*" --extended-analysis=false "*) exec "$FM_REAL_SHELLCHECK" "$@" ;;
+esac
+printf 'shellcheck: out of memory\n' >&2
+exit 251
+SH
+    # shellcheck disable=SC2016 # The fixture intentionally contains an unexpanded parameter.
+    printf '#!/usr/bin/env bash\nx=1\necho $x\n' > "$fixture"
+    "$real_shellcheck" --norc "$fixture" >/dev/null || fail "the fixture is not clean under full analysis"
+    ! "$real_shellcheck" --norc --extended-analysis=false "$fixture" >/dev/null \
+      || fail "the fixture no longer shows the dataflow-off false finding"
+    out=$(PATH="$fakebin:$PATH" GITHUB_ACTIONS='' CI='' FM_LINT_JOBS=1 \
+      FM_REAL_SHELLCHECK="$real_shellcheck" "$LINT" "$fixture" 2>&1) \
+      || fail "the dataflow-free retry failed clean code"$'\n'"$out"
+    assert_contains "$out" "codes excluded (SC1091,SC2034,SC2153,SC2329,SC2086)" \
+      "the retry did not disclose every excluded code"
+  fi
   pass "a local root drops dataflow only after both memory failures, and CI never does"
 }
 
@@ -2594,7 +2625,7 @@ test_pinned_shellcheck_memory_limit() {
   # limit - this is what proves the address-space cap leaves GHC enough head
   # room instead of discovering the conflict mid-partition in CI.
   rc=0
-  out=$(FM_LINT_REQUIRE_BOUNDS=1 "$LINT" \
+  out=$(FM_LINT_REQUIRE_BOUNDS=1 FM_LINT_CGROUP_MAX_FILE="$tmp/none" "$LINT" \
     --telemetry "$telemetry" "$fixture" 2>&1) || rc=$?
   [ "$rc" -eq 0 ] || fail "pinned ShellCheck did not lint under the default memory limit"$'\n'"$out"
   grep -q $'^meta\tbounds_enforced\t1$' "$roots_log" \
@@ -2677,7 +2708,8 @@ test_roots_sidecar_records_per_root_lifecycle() {
   # A large host keeps the local run uncapped whatever machine runs this test.
   printf 'MemTotal: 67108864 kB\n' > "$tmp/meminfo"
   rc=0
-  out=$(PATH="$fakebin:$PATH" FM_TEST_STUB_LOG="$stub_log" FM_LINT_MEMINFO_FILE="$tmp/meminfo" \
+  out=$(PATH="$fakebin:$PATH" FM_TEST_STUB_LOG="$stub_log" \
+    FM_LINT_MEMINFO_FILE="$tmp/meminfo" FM_LINT_CGROUP_MAX_FILE="$tmp/none" \
     "$LINT" --telemetry "$telemetry" "$alpha" "$beta" "$gamma" 2>&1) || rc=$?
   [ "$rc" -eq 0 ] || fail "a clean bounded run failed"$'\n'"$out"
   [ -f "$roots_log" ] || fail "the run wrote no per-root sidecar beside telemetry"

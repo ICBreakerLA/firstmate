@@ -2348,6 +2348,144 @@ test_memory_evidence_outranks_findings_and_signal_reasons() {
   pass "explicit memory evidence outranks findings and signal reasons (modes: ${modes[*]})"
 }
 
+test_root_memory_cap_follows_the_host() {
+  if ! fm_lint_bounds_supported; then
+    pass "SKIP (host cannot enforce the bounded envelope): host-derived cap check"
+    return
+  fi
+  local tmp fakebin fixture out total override bounded cap jobs
+  tmp=$(fm_test_tmproot fm-lint-host-cap)
+  fakebin=$(fm_fakebin "$tmp")
+  fixture="$tmp/clean.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture"
+  fm_lint_stub_shellcheck "$fakebin" "$tmp/stub.log"
+
+  # MemTotal, override, required bounds -> recorded cap and default jobs.
+  while read -r total override bounded cap jobs; do
+    [ "$override" != - ] || override=
+    printf 'MemFree: 1 kB\nMemTotal: %s kB\n' "$total" > "$tmp/meminfo"
+    [ "$total" != none ] || rm -f "$tmp/meminfo"
+    out=$(PATH="$fakebin:$PATH" GITHUB_ACTIONS='' CI='' FM_LINT_JOBS='' \
+      FM_LINT_MEMINFO_FILE="$tmp/meminfo" FM_LINT_ROOT_MEMORY_KIB="$override" \
+      FM_LINT_REQUIRE_BOUNDS="$bounded" \
+      "$LINT" --telemetry "$tmp/lint.tsv" "$fixture" 2>&1) \
+      || fail "a clean root failed (MemTotal=$total override=$override bounded=$bounded)"$'\n'"$out"
+    assert_grep $'root_memory_limit_kib\t'"$cap" "$tmp/lint.tsv" \
+      "MemTotal=$total override=$override bounded=$bounded did not apply a cap of $cap"
+    assert_grep $'jobs\t'"$jobs" "$tmp/lint.tsv" \
+      "MemTotal=$total override=$override bounded=$bounded did not default to $jobs job(s)"
+  done <<'CASES'
+4000000 - 1 3000000 1
+4000000 - 0 3000000 1
+67108864 - 1 16777216 2
+67108864 - 0 unbounded 2
+4000000 16777216 1 16777216 2
+67108864 2000000 0 2000000 1
+none - 1 16777216 2
+CASES
+  pass "the per-root cap defaults to 75% of host memory up to 16 GiB and honors the override"
+}
+
+test_kernel_oom_kill_is_memory_and_other_kills_are_not() {
+  local tmp fakebin fixture out rc mode reason
+  local -a modes=(0)
+  if fm_lint_bounds_supported; then
+    modes=(1 0)
+  fi
+  tmp=$(fm_test_tmproot fm-lint-kernel-oom)
+  fakebin=$(fm_fakebin "$tmp")
+  fixture="$tmp/big.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture"
+  # The source-following attempt is SIGKILLed silently, as the kernel does it.
+  cat > "$fakebin/shellcheck" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then
+  printf 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n'
+  exit 0
+fi
+for arg in "$@"; do
+  if [ "$arg" = --external-sources ]; then
+    [ "$FM_TEST_KERNEL_OOM" = 0 ] || printf 'oom 4\noom_kill 4\n' > "$FM_LINT_OOM_EVENTS_FILE"
+    kill -KILL "$$"
+  fi
+done
+exit 0
+SH
+  chmod +x "$fakebin/shellcheck"
+
+  for mode in "${modes[@]}"; do
+    printf 'oom 3\noom_kill 3\n' > "$tmp/events"
+    rc=0
+    out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS="$mode" \
+      FM_LINT_OOM_EVENTS_FILE="$tmp/events" FM_TEST_KERNEL_OOM=1 \
+      "$LINT" --telemetry "$tmp/oom.tsv" "$fixture" 2>&1) || rc=$?
+    [ "$rc" -eq 0 ] || fail "a kernel memory kill did not take the fallback (bounded=$mode)"$'\n'"$out"
+    assert_contains "$out" "hit the memory ceiling with --external-sources (reason=memory rc=137)" \
+      "the kernel memory kill was not classified as memory (bounded=$mode)"
+
+    # The counter already reads 4 from before the run: only a rise is evidence.
+    printf 'oom 4\noom_kill 4\n' > "$tmp/events"
+    rc=0
+    out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS="$mode" \
+      FM_LINT_OOM_EVENTS_FILE="$tmp/events" FM_TEST_KERNEL_OOM=0 \
+      "$LINT" --telemetry "$tmp/kill.tsv" "$fixture" 2>&1) || rc=$?
+    [ "$rc" -eq 137 ] || fail "an unrelated SIGKILL exited $rc, expected 137 (bounded=$mode)"$'\n'"$out"
+    reason=$(awk -F '\t' '$1 == "end" { print $10 }' "$tmp/kill.roots.tsv")
+    [ "$reason" = signal:KILL ] \
+      || fail "an unrelated SIGKILL was classified '$reason', expected signal:KILL (bounded=$mode)"
+  done
+  pass "a SIGKILL counts as memory only when the kernel's oom_kill counter rose (modes: ${modes[*]})"
+}
+
+test_local_memory_failure_drops_dataflow_last() {
+  local tmp fakebin fixture out rc
+  tmp=$(fm_test_tmproot fm-lint-nodataflow)
+  fakebin=$(fm_fakebin "$tmp")
+  fixture="$tmp/big.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture"
+  cat > "$fakebin/shellcheck" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then
+  printf 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n'
+  exit 0
+fi
+printf '%s\n' "$*" >> "$FM_TEST_ATTEMPT_LOG"
+case " $* " in
+  *" --extended-analysis=false "*) exit "$FM_TEST_LAST_RC" ;;
+esac
+printf 'shellcheck: out of memory\n' >&2
+exit 251
+SH
+  chmod +x "$fakebin/shellcheck"
+
+  run_nodataflow() {  # <CI value> <last attempt rc>
+    : > "$tmp/attempts"
+    rc=0
+    out=$(PATH="$fakebin:$PATH" GITHUB_ACTIONS='' CI="$1" FM_LINT_JOBS=1 \
+      FM_TEST_ATTEMPT_LOG="$tmp/attempts" FM_TEST_LAST_RC="$2" \
+      "$LINT" --telemetry "$tmp/lint.tsv" "$fixture" 2>&1) || rc=$?
+  }
+
+  run_nodataflow '' 0
+  [ "$rc" -eq 0 ] || fail "a clean dataflow-free retry did not pass"$'\n'"$out"
+  [ "$(cat "$tmp/attempts")" = "$(printf '%s\n' \
+    "--norc --external-sources -- $fixture" \
+    "--norc --exclude=SC1091,SC2034,SC2153,SC2329 -- $fixture" \
+    "--norc --exclude=SC1091,SC2034,SC2153,SC2329 --extended-analysis=false -- $fixture")" ] \
+    || fail "the retries did not narrow the analysis one step at a time"$'\n'"$(cat "$tmp/attempts")"
+  assert_contains "$out" "fallback passed with extended analysis off" \
+    "the reduced analysis was not disclosed"
+  assert_grep $'\tmemory-fallback\t' "$tmp/lint.roots.tsv" "the reduced pass was not recorded distinctly"
+
+  run_nodataflow '' 1
+  [ "$rc" -eq 1 ] || fail "a finding in the dataflow-free retry exited $rc, expected 1"$'\n'"$out"
+
+  run_nodataflow true 0
+  [ "$rc" -eq 251 ] || fail "CI passed a root without dataflow analysis (exit $rc)"$'\n'"$out"
+  assert_no_grep '--extended-analysis=false' "$tmp/attempts" "CI took the dataflow-free retry"
+  pass "a local root drops dataflow only after both memory failures, and CI never does"
+}
+
 test_source_excerpt_with_oom_text_stays_findings() {
   if ! pinned_ready; then
     pass "SKIP (ShellCheck $REQUIRED not resolved): OOM-text source excerpt check"
@@ -2444,7 +2582,8 @@ test_pinned_shellcheck_memory_limit() {
     pass "SKIP (host cannot enforce the bounded envelope): pinned memory-envelope check"
     return
   fi
-  local tmp telemetry roots_log out rc fixture
+  local tmp telemetry roots_log out rc fixture expected_kib
+  expected_kib=$(awk '$1 == "MemTotal:" { k=int($2 * 3 / 4) } END { print k < 16777216 ? k : 16777216 }' /proc/meminfo)
   tmp=$(fm_test_tmproot fm-lint-pinned-memory)
   telemetry="$tmp/lint.tsv"
   roots_log="$tmp/lint.roots.tsv"
@@ -2460,7 +2599,7 @@ test_pinned_shellcheck_memory_limit() {
   [ "$rc" -eq 0 ] || fail "pinned ShellCheck did not lint under the default memory limit"$'\n'"$out"
   grep -q $'^meta\tbounds_enforced\t1$' "$roots_log" \
     || fail "the sidecar did not record enforced bounds"
-  grep -q $'^meta\troot_memory_limit_kib\t16777216$' "$roots_log" \
+  grep -q "^meta"$'\t'"root_memory_limit_kib"$'\t'"$expected_kib\$" "$roots_log" \
     || fail "the sidecar did not record the applied memory limit"
   awk -F '\t' '$1 == "end" && $3 ~ /small\.sh$/ && $10 == "ok" { found=1 } END { exit !found }' \
     "$roots_log" || fail "the pinned root did not complete ok under the memory limit"
@@ -2535,8 +2674,10 @@ test_roots_sidecar_records_per_root_lifecycle() {
   printf '#!/usr/bin/env bash\nexit 0\n' > "$beta"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$gamma"
 
+  # A large host keeps the local run uncapped whatever machine runs this test.
+  printf 'MemTotal: 67108864 kB\n' > "$tmp/meminfo"
   rc=0
-  out=$(PATH="$fakebin:$PATH" FM_TEST_STUB_LOG="$stub_log" \
+  out=$(PATH="$fakebin:$PATH" FM_TEST_STUB_LOG="$stub_log" FM_LINT_MEMINFO_FILE="$tmp/meminfo" \
     "$LINT" --telemetry "$telemetry" "$alpha" "$beta" "$gamma" 2>&1) || rc=$?
   [ "$rc" -eq 0 ] || fail "a clean bounded run failed"$'\n'"$out"
   [ -f "$roots_log" ] || fail "the run wrote no per-root sidecar beside telemetry"
@@ -2661,6 +2802,9 @@ test_root_memory_limit_reports_a_named_death
 test_memory_failure_retries_without_external_sources
 test_memory_fallback_spends_only_the_remaining_root_deadline
 test_memory_evidence_outranks_findings_and_signal_reasons
+test_root_memory_cap_follows_the_host
+test_kernel_oom_kill_is_memory_and_other_kills_are_not
+test_local_memory_failure_drops_dataflow_last
 test_source_excerpt_with_oom_text_stays_findings
 test_require_bounds_refuses_when_enforcement_is_missing
 test_pinned_shellcheck_memory_limit

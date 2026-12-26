@@ -1,0 +1,15 @@
+BASE e9dc62e6 on MemTotal:        4094444 kB
+before: oom_kill 2
+$ bin/fm-lint.sh --telemetry /tmp/base.tsv bin/fm-teardown.sh
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+/tmp/fmbase.y97muu/bin/fm-lint.sh: line 293: 411031 Killed                     "$FM_LINT_SHELLCHECK" "$@" -- "$path" > "$root_out" 2> "$root_err"
+fm-lint: end bin/fm-teardown.sh reason=signal:KILL rc=137 duration_ms=33961 rss_kib=unavailable
+exit=137
+
+real	0m34.255s
+user	0m26.197s
+sys	0m8.068s
+after: oom_kill 3
+meta	root_memory_limit_kib	unbounded
+end	1	bin/fm-teardown.sh	0	full	1798313524680	1798313558641	33961	137	signal:KILL	unavailable	1

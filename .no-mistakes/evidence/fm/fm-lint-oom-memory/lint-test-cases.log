@@ -1,0 +1,67 @@
+exit secs tree test   (head = change; newtests-on-base = new tests against base bin/; baseown = base tests on base)
+1 2s head test_memory_failure_retries_without_external_sources
+0 3s head test_memory_evidence_outranks_findings_and_signal_reasons
+0 6s head test_kernel_oom_kill_is_memory_and_other_kills_are_not
+0 0s head test_local_memory_failure_drops_dataflow_last
+0 1s head test_source_excerpt_with_oom_text_stays_findings
+0 3s head test_require_bounds_refuses_when_enforcement_is_missing
+0 15s head test_memory_fallback_spends_only_the_remaining_root_deadline
+0 1s head test_sidecar_result_exit_reflects_final_status
+0 0s head test_roots_sidecar_records_per_root_lifecycle
+0 0s head test_seeded_module_boundary_parity
+0 15s head test_root_memory_cap_follows_the_host
+0 0s head test_ci_forces_full_lint_even_with_empty_diff
+0 5s head test_pinned_shellcheck_memory_limit
+0 1s head test_main_branch_forces_full_lint
+0 0s head test_explicit_path_bypasses_changed_logic
+0 0s head test_timing_summary_reads_any_decimal_separator
+0 0s head test_non_dot_decimal_locale_finishes
+0 0s head test_private_mode_never_continues_as_owner
+0 1s head test_zero_changed_files_exits_clean
+0 9s head test_changed_mode_lints_only_the_changed_file
+0 8s head test_list_files_respects_changed_mode
+0 1s head test_ci_keeps_external_sources_without_local_exclusions
+0 9s head test_changed_mode_drops_external_sources_and_excludes_cross_file_codes
+0 9s head test_changed_mode_invokes_shellcheck_once_per_root
+0 1s head test_explicit_path_keeps_external_sources
+0 13s head test_main_branch_keeps_external_sources
+0 1s head test_changed_mode_hides_cross_file_codes_that_ci_still_sees
+0 14s head test_merge_base_less_keeps_external_sources
+0 0s head test_changed_flag_upgrades_when_lint_definition_changes
+0 1s head test_changed_flag_upgrades_when_a_sourced_helper_changes
+0 0s head test_changed_flag_upgrades_when_a_sourced_helper_is_deleted
+0 9s head test_fast_mode_on_a_local_branch_keeps_source_following
+0 1s head test_changed_flag_upgrades_when_a_sourced_helper_is_renamed
+0 0s head test_changed_flag_upgrades_when_a_lint_definition_is_renamed
+0 9s head test_changed_flag_keeps_source_following_in_ci
+0 9s head test_empty_changed_partition_is_a_successful_noop
+1 3s newtests-on-base test_root_memory_cap_follows_the_host
+1 1s newtests-on-base test_local_memory_failure_drops_dataflow_last
+1 2s newtests-on-base test_kernel_oom_kill_is_memory_and_other_kills_are_not
+1 2s baseown test_memory_failure_retries_without_external_sources
+124 150s head test_local_exclusion_list_covers_every_no_external_sources_code
+
+== head.test_root_memory_cap_follows_the_host.log
+ok - the per-root cap defaults to 75% of host memory up to 16 GiB and honors the override
+== newtests-on-base.test_root_memory_cap_follows_the_host.log
+not ok - MemTotal=4000000 cgroup=none override= bounded=1 did not apply a cap of 3000000
+== head.test_kernel_oom_kill_is_memory_and_other_kills_are_not.log
+ok - a SIGKILL counts as memory only when the kernel's oom_kill counter rose (modes: 1 0)
+== newtests-on-base.test_kernel_oom_kill_is_memory_and_other_kills_are_not.log
+not ok - a kernel memory kill did not take the fallback (bounded=1)
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+fm-lint: end /tmp/fm-lint-kernel-oom.7kezcd/big.sh reason=signal:KILL rc=137 duration_ms=68 rss_kib=unavailable
+== head.test_local_memory_failure_drops_dataflow_last.log
+ok - a local root drops dataflow only after both memory failures, and CI never does
+== newtests-on-base.test_local_memory_failure_drops_dataflow_last.log
+not ok - a clean dataflow-free retry did not pass
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+fm-lint: end /tmp/fm-lint-nodataflow.uhqMc5/big.sh reason=memory rc=251 duration_ms=13 rss_kib=unavailable
+fm-lint: /tmp/fm-lint-nodataflow.uhqMc5/big.sh hit the memory ceiling with --external-sources (reason=memory rc=251); retried without it; fallback reason=memory rc=251
+shellcheck: out of memory
+== baseown.test_memory_failure_retries_without_external_sources.log
+not ok - the fallback attempts lost per-root RSS reporting: unavailable
+== head.test_memory_failure_retries_without_external_sources.log
+not ok - the fallback attempts lost per-root RSS reporting: unavailable

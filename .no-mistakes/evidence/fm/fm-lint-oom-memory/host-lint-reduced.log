@@ -1,0 +1,11 @@
+$ FM_LINT_ROOT_MEMORY_KIB=700000 bin/fm-host-lint.sh t1 --partitions 2   (real ShellCheck, real memory exhaustion)
+host lint for task t1 (read-only evidence; this command answers no gate and approves nothing - firstmate decides and sends the answer)
+head: 57507998b5eb883986787778f07f2f40a4499699
+pipeline-fix patch applied: none
+partitions: 2 run, 2 clean, 0 with findings, 0 not judged (logs: /tmp/fmhl.UpJbOR/data/t1/host-lint)
+reduced analysis (passed only through a memory fallback, script: what was skipped):
+  bin/fm-teardown.sh: extended analysis off and codes excluded (SC1091,SC2034,SC2153,SC2329,SC2086)
+verdict: APPROVE-REDUCED - not a clean approval; reduced analysis only for: bin/fm-teardown.sh: extended analysis off and codes excluded (SC1091,SC2034,SC2153,SC2329,SC2086)
+answer to send (approve, if full analysis of these scripts can wait for CI): host lint at 57507998b5eb has no findings, but these scripts got reduced analysis only: bin/fm-teardown.sh: extended analysis off and codes excluded (SC1091,SC2034,SC2153,SC2329,SC2086); approve the lint gate
+send with: no-mistakes axi respond --action approve
+exit=4

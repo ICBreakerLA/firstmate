@@ -1,0 +1,33 @@
+$ grep MemTotal /proc/meminfo
+MemTotal:        4094444 kB
+oom_kill before: oom_kill 1
+$ bin/fm-lint.sh --telemetry /tmp/head.tsv bin/fm-teardown.sh
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+fm-lint: bin/fm-teardown.sh hit the memory ceiling with --external-sources (reason=memory rc=251); retried without it; fallback passed with cross-file codes excluded (SC1091,SC2034,SC2153,SC2329)
+
+real	0m22.655s
+user	0m16.332s
+sys	0m6.381s
+exit=0
+oom_kill after: oom_kill 1
+--- roots sidecar
+format	fm-lint-roots-v1
+meta	shellcheck_version	0.11.0
+meta	platform	Linux x86_64
+meta	image_os	unknown
+meta	image_version	unknown
+meta	mode	full
+meta	partition	all
+meta	jobs	1
+meta	bounds_enforced	0
+meta	root_deadline_seconds	unbounded
+meta	root_kill_grace_seconds	unbounded
+meta	root_memory_limit_kib	3070833
+meta	timing_mechanism	none
+begin	1	bin/fm-teardown.sh	0	full	1798313282133
+end	1	bin/fm-teardown.sh	0	full	1798313282133	1798313304576	22443	0	memory-fallback	unavailable	0
+meta	roots_begun	1
+meta	roots_completed	1
+meta	roots_unfinished	0
+meta	result_exit	0

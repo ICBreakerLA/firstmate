@@ -1,0 +1,9 @@
+before: oom_kill 3
+fm-lint: bin/fm-spawn.sh hit the memory ceiling with --external-sources (reason=memory rc=251); retried without it; fallback reason=memory rc=251
+fm-lint: bin/fm-spawn.sh hit the memory ceiling with dataflow analysis (rc=251); retried without it; fallback passed with extended analysis off and codes excluded (SC1091,SC2034,SC2153,SC2329,SC2086)
+bin/fm-spawn.sh exit=0 28s
+fm-lint: bin/fm-watch.sh hit the memory ceiling with --external-sources (reason=memory rc=251); retried without it; fallback passed with cross-file codes excluded (SC1091,SC2034,SC2153,SC2329)
+bin/fm-watch.sh exit=0 21s
+fm-lint: tests/fm-backend-herdr.test.sh hit the memory ceiling with --external-sources (reason=memory rc=251); retried without it; fallback passed with cross-file codes excluded (SC1091,SC2034,SC2153,SC2329)
+tests/fm-backend-herdr.test.sh exit=0 20s
+after: oom_kill 3

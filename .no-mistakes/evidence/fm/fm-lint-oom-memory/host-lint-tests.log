@@ -1,0 +1,12 @@
+ok - both commands are self-describing
+ok - a clean head prints the approve answer and the evidence
+ok - findings print the fix answer with file:line
+ok - a pass through either memory fallback is named and never a plain approve
+ok - uncommitted clone edits are reported but not linted
+ok - an exported pipeline-fix patch is linted, and a stale one is refused
+ok - export reports when the pipeline made no fix
+ok - export-patch prefers branch_sync.pipeline.current_head over a stale flat head_sha
+ok - usage errors exit 2 without linting
+ok - only the failed jobs of the latest failed run are re-run
+ok - running, green, cancelled, moved-head, and closed PRs are refused
+ok - green workflows are not re-run

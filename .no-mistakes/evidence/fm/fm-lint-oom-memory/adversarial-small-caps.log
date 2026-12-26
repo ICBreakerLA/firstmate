@@ -1,0 +1,38 @@
+### cap=1500000 KiB, real ShellCheck, bin/fm-teardown.sh
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+fm-lint: bin/fm-teardown.sh hit the memory ceiling with --external-sources (reason=memory rc=251); retried without it; fallback passed with cross-file codes excluded (SC1091,SC2034,SC2153,SC2329)
+exit=0
+### cap=700000 KiB, real ShellCheck, bin/fm-teardown.sh
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+fm-lint: bin/fm-teardown.sh hit the memory ceiling with --external-sources (reason=memory rc=251); retried without it; fallback reason=memory rc=251
+fm-lint: bin/fm-teardown.sh hit the memory ceiling with dataflow analysis (rc=251); retried without it; fallback passed with extended analysis off and codes excluded (SC1091,SC2034,SC2153,SC2329,SC2086)
+exit=0
+### cap=300000 KiB, real ShellCheck, bin/fm-teardown.sh
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+fm-lint: bin/fm-teardown.sh hit the memory ceiling with --external-sources (reason=memory rc=251); retried without it; fallback reason=memory rc=251
+fm-lint: bin/fm-teardown.sh hit the memory ceiling with dataflow analysis (rc=251); retried without it; fallback passed with extended analysis off and codes excluded (SC1091,SC2034,SC2153,SC2329,SC2086)
+exit=0
+### same script with an injected defect, cap=700000
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+fm-lint: /tmp/fmadv.38C1Ad/bad.sh hit the memory ceiling with --external-sources (reason=memory rc=251); retried without it; fallback reason=memory rc=251
+fm-lint: /tmp/fmadv.38C1Ad/bad.sh hit the memory ceiling with dataflow analysis (rc=251); retried without it; fallback reason=findings rc=1
+
+In /tmp/fmadv.38C1Ad/bad.sh line 4620:
+fm_bad() { local a; a=$(ls *.x); cd $1; echo $a; }
+                           ^-- SC2035 (info): Use ./*glob* or -- *glob* so names with dashes won't become options.
+
+For more information:
+  https://www.shellcheck.net/wiki/SC2035 -- Use ./*glob* or -- *glob* so name...
+exit=1
+### CI=true, cap=700000: must not drop dataflow
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+fm-lint: end bin/fm-teardown.sh reason=memory rc=251 duration_ms=8918 rss_kib=unavailable
+fm-lint: bin/fm-teardown.sh hit the memory ceiling with --external-sources (reason=memory rc=251); retried without it; fallback reason=memory rc=251
+shellcheck: out of memory
+exit=251
+oom_kill 3

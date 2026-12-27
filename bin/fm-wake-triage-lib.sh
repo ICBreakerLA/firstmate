@@ -24,6 +24,16 @@
 #   R3  a repeated identical check: result for the same key adds no new wake.
 #       State: state/.wake-check-seen-<sanitized-key> holds the last reason.
 #
+# One rule is opt-in, on the presence of config/wedge-backoff:
+#   R4  a repeated "possible wedge" stale: for a worker that is NOT in a
+#       declared wait backs off on R2's schedule: the first escalation of an
+#       episode is never delayed, the second is allowed one gap later, and the
+#       gap then doubles up to 2 hours. A new status line or the end of the
+#       wedge episode resets it. A suppressed repeat does not advance the
+#       escalation count, so FM_WEDGE_MAX_ESCALATIONS still counts wakes.
+#       State: state/.wedge-backoff-<window-key>, "<interval> <next-allowed>"
+#       then the latest status line it was set for.
+#
 # The opt-in batching (Step 3) is inert unless FM_WAKE_BATCH_SECS > 0 (env) or
 # the file config/wake-batch-secs names a positive number; default 0 = off. It
 # is a no-op on the emit path when off, so turning it off leaves behaviour
@@ -145,6 +155,48 @@ wake_triage_backoff_allow() {
   return 1
 }
 
+# R4 opt-in: 0 when config/wedge-backoff is present.
+wake_triage_wedge_backoff_on() {
+  [ -e "$CONFIG/wedge-backoff" ]
+}
+
+# Load a window's R4 marker into R4_INTERVAL and R4_NEXT. 1 when there is no
+# usable marker for the task's current status line, so the caller starts afresh.
+wake_triage_wedge_backoff_read() {  # <task> <window>
+  local f sig='' cur
+  R4_INTERVAL='' R4_NEXT=''
+  f="$STATE/.wedge-backoff-$(window_key "$2")"
+  [ -e "$f" ] || return 1
+  { read -r R4_INTERVAL R4_NEXT; IFS= read -r sig; } < "$f" 2>/dev/null || true
+  case "$R4_INTERVAL" in ''|*[!0-9]*) return 1 ;; esac
+  case "$R4_NEXT" in ''|*[!0-9]*) return 1 ;; esac
+  cur=$(last_status_line "$STATE/$1.status" 2>/dev/null || true)
+  [ "$sig" = "$cur" ]
+}
+
+# R4 check: 0 = this escalation may fire, 1 = it is a repeat inside the gap.
+wake_triage_wedge_backoff_due() {  # <task> <window>
+  wake_triage_wedge_backoff_read "$1" "$2" || return 0
+  [ "$(date +%s)" -ge "$R4_NEXT" ]
+}
+
+# Record one delivered escalation and set when the next may fire. Called after
+# the wake is durably queued. A declared wait is R2's, and is left to it.
+wake_triage_wedge_backoff_arm() {  # <task> <window> <gap>
+  local task=$1 win=$2 gap=$3 interval sig
+  wake_triage_wedge_backoff_on || return 0
+  ! wake_triage_declared_wait "$STATE/$task.status" || return 0
+  if wake_triage_wedge_backoff_read "$task" "$win"; then
+    interval=$(( R4_INTERVAL * 2 ))
+    [ "$interval" -le 7200 ] || interval=7200
+  else
+    interval=$gap
+  fi
+  sig=$(last_status_line "$STATE/$task.status" 2>/dev/null || true)
+  printf '%s %s\n%s\n' "$interval" "$(( $(date +%s) + interval ))" "$sig" \
+    2>/dev/null > "$STATE/.wedge-backoff-$(window_key "$win")" || true
+}
+
 # R3 check dedup: 0 = a new check result (record it and allow the wake),
 # 1 = the same reason for the same key since the last emit (add no new wake).
 wake_triage_check_repeat() {
@@ -172,7 +224,7 @@ wake_triage_r1_guard() {
 # emit (proceed exactly as the caller already would), suppress (R2: do not emit),
 # or hold (batching: the row is held for the window). Only stale: wakes are gated;
 # signal:, check: and heartbeat are urgent and emit as-is (check dedup is applied
-# at its own site). The gate owns the R2 declared-wait backoff only, called from
+# at its own site). The gate owns the R2 declared-wait backoff and R4, called from
 # the fast repeat path (wedge_timer_check) where the pane re-escalates on a fixed
 # gap; the slower declared-wait resurface and the one-shot first-sight sites call
 # wake_triage_r1_guard alone so their own cadence is left intact.
@@ -199,6 +251,9 @@ wake_triage_gate() {
       wake_triage_log "$kind" "$task" batch hold
       return 0
     fi
+  elif wake_triage_wedge_backoff_on && ! wake_triage_wedge_backoff_due "$task" "$key"; then
+    WAKE_TRIAGE_ACTION=suppress
+    wake_triage_log "$kind" "$task" R4 suppress
   fi
   return 0
 }

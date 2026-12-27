@@ -1505,6 +1505,8 @@ _wedge_cap_markers_clear() {
 # wedge_episode_end <window-key> [keep-cap] [keep-count]
 wedge_episode_end() {
   local key=$1 keep_cap=${2:-0} keep_count=${3:-0} status=0
+  # The next episode's first escalation is never held behind this one's backoff.
+  fm_rm_present "$STATE/.wedge-backoff-$key" || status=1
   if [ "$keep_cap" = 1 ]; then
     rm -f "$STATE/.stale-since-$key" || status=1
   else
@@ -2560,8 +2562,9 @@ wedge_timer_check() {  # <window> <since-file> <triage-label> <escalation-count-
           read -r _ _ _ stream_ts <<< "$stream_snapshot"
           stream_detail=", model stream silent for $(( $(date +%s) - stream_ts ))s (foreground request)"
         fi
-        # Wake triage (R1/R2/R3 + batching): a torn-down task and a declared-wait
-        # recheck do not re-alarm every STALE_ESCALATE_SECS. Decide before the
+        # Wake triage (R2/R4 + batching): a declared-wait recheck and, where
+        # config/wedge-backoff opts in, a repeated undeclared escalation do not
+        # re-alarm every STALE_ESCALATE_SECS. Decide before the
         # escalation counter moves, so a hold or suppression is not counted as an
         # escalation. The emit path below is the unchanged alarm.
         wake_triage_gate stale "$task" "$win" "stale: $win (idle ${age}s, possible wedge$stream_detail)" "$STALE_ESCALATE_SECS"
@@ -2692,6 +2695,8 @@ wedge_timer_check() {  # <window> <since-file> <triage-label> <escalation-count-
             return 0
           fi
         fi
+        # Armed only now, so a failed append is retried rather than backed off.
+        wake_triage_wedge_backoff_arm "$task" "$win" "$STALE_ESCALATE_SECS"
         # The ladder's own step, not an episode end: this pane is still wedged,
         # so the idle timer restarts for the next rung of the same escalation
         # count and the cap that fired stays exactly where it is.
@@ -3977,6 +3982,30 @@ watcher_stop_signals() {
   trap 'exit 1' INT
 }
 
+# A registered custom check may declare its own minimum interval (the format is
+# owned by bin/fm-check-register.sh's header). 0 when <id>'s check is due this
+# sweep: it declares none, it was edited since its last run, or its interval has
+# elapsed. Reads the trusted snapshot, never the live file. Sets
+# CUSTOM_CHECK_RAN_MARKER to the mtime marker custom_check_ran stamps, or empty
+# when nothing is declared.
+CUSTOM_CHECK_RAN_MARKER=
+custom_check_due() {  # <id> <snapshot>
+  CUSTOM_CHECK_RAN_MARKER=
+  fm_custom_check_interval_read "$2"
+  [ -n "$FM_CUSTOM_CHECK_INTERVAL" ] || return 0
+  CUSTOM_CHECK_RAN_MARKER="$STATE/.check-last-run-$1"
+  [ ! "$STATE/$1.check.sh" -nt "$CUSTOM_CHECK_RAN_MARKER" ] || return 0
+  [ "$(age_of "$CUSTOM_CHECK_RAN_MARKER")" -ge "$FM_CUSTOM_CHECK_INTERVAL" ]
+}
+
+# Stamp the run only once its result is handled, so a result whose wake could
+# not be queued is read again on the next sweep. A stamp that cannot be written
+# leaves the check due, which is the undeclared cadence.
+custom_check_ran() {
+  [ -z "$CUSTOM_CHECK_RAN_MARKER" ] || touch "$CUSTOM_CHECK_RAN_MARKER" 2>/dev/null || true
+  CUSTOM_CHECK_RAN_MARKER=
+}
+
 run_check_capture() {
   local pgid rc=0
   fm_check_output_cleanup
@@ -5226,6 +5255,7 @@ while :; do
       watcher_checkpoint
       [ -e "$c" ] || continue
       is_pr_poll=0
+      CUSTOM_CHECK_RAN_MARKER=
       if [ "$(basename "$c")" = x-watch.check.sh ]; then
         if fmx_poll_shim_valid "$c" "$FM_HOME" "$FM_ROOT" \
           && [ -f "$FM_ROOT/bin/fm-x-poll.sh" ] && [ ! -L "$FM_ROOT/bin/fm-x-poll.sh" ]; then
@@ -5258,6 +5288,10 @@ while :; do
           out=$FM_CHECK_RESULT
         elif fm_custom_check_snapshot_prepare "$STATE" "$id"; then
           custom_snapshot=$FM_CUSTOM_CHECK_SNAPSHOT
+          if ! custom_check_due "$id" "$custom_snapshot"; then
+            fm_custom_check_snapshot_cleanup
+            continue
+          fi
           run_check_capture "$custom_snapshot" || exit 1
           out=$FM_CHECK_RESULT
           fm_custom_check_snapshot_cleanup
@@ -5284,6 +5318,7 @@ EOF
           if [ -n "$contribution_check_diagnostics" ]; then
             out=${contribution_check_diagnostics%$'\n'}
           elif [ -n "$contribution_check_output" ]; then
+            custom_check_ran
             continue
           fi
         fi
@@ -5415,6 +5450,7 @@ EOF
         # wake; a changed result re-surfaces.
         if wake_triage_check_repeat "$c" "$reason"; then
           fm_wake_append check "$c" "$reason" || exit 1
+          custom_check_ran
           touch "$STATE/.last-check"
           wake "$reason"
         else
@@ -5422,6 +5458,7 @@ EOF
           wake_triage_log check "$(basename "$c")" R3 suppress
         fi
       fi
+      custom_check_ran
       pr_poll_control_release || exit 1
     done
     if [ -n "$rejected_checks" ]; then

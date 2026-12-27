@@ -1539,6 +1539,19 @@ Without the file, the watcher retains its existing liveness gate, first-sight ou
 The away-mode daemon is unchanged.
 `bin/fm-watch.sh` owns the classification and cadence mechanics, covered by `tests/fm-watch-triage-pause.test.sh`.
 
+## Wedge backoff (config/wedge-backoff)
+
+The optional local, gitignored `config/wedge-backoff` presence flag spaces out repeated `possible wedge` wakes for a worker that is not in a declared wait.
+Create the empty file to enable it, or remove it to restore a repeat every `FM_STALE_ESCALATE_SECS`.
+The first escalation of an episode is unchanged and the second still comes one interval later; each later gap doubles, up to two hours.
+A new status line, or the pane leaving its wedged state, resets the schedule.
+Dead-agent detection is not slowed.
+
+`FM_WEDGE_MAX_ESCALATIONS` keeps its value and still counts delivered escalations, so with both set the terminal wake arrives at the same count but later.
+The flag is home-local and is not inherited by secondmate homes.
+Declared waits already back off without it.
+`bin/fm-wake-triage-lib.sh` owns the rule (R4), covered by `tests/fm-watch-repeat-cadence.test.sh`.
+
 ## Pause ceiling (config/pause-ceiling)
 
 The optional local, gitignored `config/pause-ceiling` presence flag opts this home into a default-off ceiling on declared `paused:` waits.
@@ -4448,7 +4461,7 @@ FM_PROGRESS_SWEEP_TIMEOUT_SECS=20   # seconds bounding the whole heartbeat progr
 FM_PROGRESS_GRACE_SECS=600   # seconds after the newest status-log, task-record, or steering-inbox write during which an In-flight item counts as progressing (grace) to bin/fm-progress-sweep.sh
 FM_INACTIVE_RECONCILE_SECS=900  # 60..1800-second watcher cadence and inactivity threshold; locked session start also requests an immediate scan in the deferred worker
 FM_INACTIVE_RECONCILE_BUDGET_SECS=10  # 1..30-second scan deadline; wedged-scan kill backstop follows one second later
-FM_CHECK_INTERVAL=300   # seconds between slow checks (authenticated merge polls, custom checks, or Relay dispatch)
+FM_CHECK_INTERVAL=300   # seconds between slow checks (authenticated merge polls, custom checks, or Relay dispatch); a registered custom check may declare a longer minimum interval of its own (format: bin/fm-check-register.sh)
 FM_TASK_INBOX_GRACE_SECS=90   # seconds an unhandled steering-inbox message may sit before the watcher attempts doorbell delivery on an idle endpoint; also the minimum spacing between attempts
 FM_TASK_INBOX_RING_MAX=3      # watcher delivery attempts without an acknowledgement before the task surfaces as a stale wake for recovery
 FM_TASK_INBOX_BUSY_MAX=2      # consecutive busy-deferred due polls before a stuck-busy stale wake unless config/task-inbox-busy-bound selects the time bound above; 1..999999999, at most 9 decimal digits, otherwise 2; policy: bin/fm-task-inbox-lib.sh

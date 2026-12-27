@@ -2,6 +2,17 @@
 # Bind an intentional custom watcher check to its current bytes.
 # Usage: fm-check-register.sh <id>
 # Retire with fm-check-unregister.sh <id>; do not hand-compose an rm.
+#
+# A check may declare its own minimum interval in the comment block that opens
+# the file, before its first command:
+#   # fm-check-interval: 1800
+# The value is a whole number of seconds from 1 to 86400. The watcher still
+# sweeps on FM_CHECK_INTERVAL, and a sweep skips the check until that many
+# seconds have passed since it last ran, so a value at or below
+# FM_CHECK_INTERVAL changes nothing. Without a declaration, or with an invalid
+# one, the check runs on every sweep. Editing the file makes it due at once and,
+# like any edit, needs a new registration. Generated PR and Relay polls do not
+# read the declaration.
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

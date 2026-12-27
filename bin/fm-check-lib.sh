@@ -68,6 +68,29 @@ fm_custom_check_snapshot_prepare() {
   [ "$hash" = "$FM_CUSTOM_CHECK_HASH" ] || { fm_custom_check_snapshot_cleanup; return 1; }
 }
 
+# Sets FM_CUSTOM_CHECK_INTERVAL to the minimum interval, in seconds, a check
+# file declares, or to empty when it declares none or an invalid one. The
+# declaration format is owned by bin/fm-check-register.sh's header.
+FM_CUSTOM_CHECK_INTERVAL=
+fm_custom_check_interval_read() {  # <check-file>
+  local line value
+  FM_CUSTOM_CHECK_INTERVAL=
+  while IFS= read -r line; do
+    case "$line" in
+      '# fm-check-interval: '*)
+        value=${line#'# fm-check-interval: '}
+        if [[ "$value" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$value" -le 86400 ]; then
+          FM_CUSTOM_CHECK_INTERVAL=$value
+        fi
+        return 0
+        ;;
+      '#'*|'') ;;
+      *) return 0 ;;
+    esac
+  done < "$1"
+  return 0
+}
+
 fm_custom_check_snapshot_cleanup() {
   [ -z "$FM_CUSTOM_CHECK_SNAPSHOT" ] || rm -f -- "$FM_CUSTOM_CHECK_SNAPSHOT"
   FM_CUSTOM_CHECK_SNAPSHOT=

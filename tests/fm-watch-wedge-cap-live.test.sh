@@ -225,6 +225,9 @@ watcher_cycle() {
   cycle=$((cycle + 1))
   out="$TMP_ROOT/cycle-$cycle.out"
   CYCLE_WOKE=0
+  # This guard measures the ceiling, not the pace, so no repeat waits out the
+  # backoff the previous escalation set.
+  rm -f "$STATE"/.wedge-backoff-*
   FM_HOME="$LAB_HOME" TMUX_TMPDIR="$LAB_TMUX_DIR" \
     FM_WEDGE_MAX_ESCALATIONS="$MAX" \
     FM_CAP_HORIZON_SECS="$HORIZON_SECS" \
@@ -286,7 +289,7 @@ watcher_cycle() {
 # cap setting and its absence.
 reset_lab_state() {
   rm -f "$STATE"/.wedge-permanent-* "$STATE"/.wedge-rollback-failed-* \
-    "$STATE"/.wedge-escalations-* "$STATE"/.stale-since-* "$STATE"/.stale-* \
+    "$STATE"/.wedge-escalations-* "$STATE"/.wedge-backoff-* "$STATE"/.stale-since-* "$STATE"/.stale-* \
     "$STATE"/.count-* "$STATE"/.hash-*
   printf '%s' "$(hash_text "$PANE_TEXT")" > "$STATE/.hash-$KEY"
   printf '1\n' > "$STATE/.count-$KEY"

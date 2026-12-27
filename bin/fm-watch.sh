@@ -1419,9 +1419,9 @@ _wedge_cap_int() {
 
 # Upper bound on consecutive wedge escalations for a single (window) before a
 # PERMANENTLY-WEDGED wake is emitted and the window-scoped cap marker is written.
-# Disabled by default (0): the unconfigured path keeps the existing
-# escalates-every-STALE_ESCALATE_SECS behavior, so this never changes anything
-# unless the captain sets it. Past the bound the wake is published once and the
+# Disabled by default (0): the unconfigured path keeps escalating without a
+# ceiling, on the spacing R4 in bin/fm-wake-triage-lib.sh sets, so this never
+# changes anything unless the captain sets it. Past the bound the wake is published once and the
 # cap marker silences further wakes for this WINDOW until FM_CAP_HORIZON_SECS
 # elapses, the crew resumes (the marker is per-window wedge bookkeeping and is
 # cleared with the rest of it), or the operator manually removes it.
@@ -1505,6 +1505,8 @@ _wedge_cap_markers_clear() {
 # wedge_episode_end <window-key> [keep-cap] [keep-count]
 wedge_episode_end() {
   local key=$1 keep_cap=${2:-0} keep_count=${3:-0} status=0
+  # The next episode's first escalation is never held behind this one's backoff.
+  fm_rm_present "$STATE/.wedge-backoff-$key" || status=1
   if [ "$keep_cap" = 1 ]; then
     rm -f "$STATE/.stale-since-$key" || status=1
   else
@@ -1719,8 +1721,9 @@ wedge_task_is_local_model() {  # <task>
 # mid-request (a long prefill after a context compaction, when the pane and the
 # worktree both sit still for tens of minutes). Deliberately the same shape as
 # wedge_defer_writing: a DEFERRAL, not a cancellation - the idle timer restarts,
-# so the next window probes the server again and a prefill that ENDS is
-# escalating again within one STALE_ESCALATE_SECS - and a .localmodel-since-<key>
+# so the next window probes the server again and a prefill that ENDS is due to
+# escalate again within one STALE_ESCALATE_SECS (a repeat still waits out its R4
+# gap, bin/fm-wake-triage-lib.sh) - and a .localmodel-since-<key>
 # marker ages the whole deferral chain so the pane still re-surfaces once every
 # PAUSE_RESURFACE_SECS through the shared resurface_absorbed above, throttled by
 # its own .localmodel-resurfaced-<key> marker. The escalation counter is left
@@ -1985,9 +1988,10 @@ EOF
 # Defer ONE wedge escalation for a pane whose wait record explains the quiet
 # (wedge_wait_evidence above). Deliberately the same shape as
 # wedge_defer_writing: a DEFERRAL, not a cancellation, so the idle timer restarts
-# and the next window probes the evidence again - a wait that ends is escalating
-# again within one STALE_ESCALATE_SECS, which is why the worst-case detection
-# time for a pane that stops waiting does not move.
+# and the next window probes the evidence again - a wait that ends is due to
+# escalate again within one STALE_ESCALATE_SECS, which is why the worst-case time
+# to a first escalation for a pane that stops waiting does not move; a repeat
+# still waits out its R4 gap (bin/fm-wake-triage-lib.sh).
 # Every word of the recheck that could be wrong per kind of evidence - the human
 # it names, the action it asks for, the age it publishes - is READ FROM THE
 # RECORD rather than re-derived here, so this function cannot word one kind of
@@ -2560,11 +2564,12 @@ wedge_timer_check() {  # <window> <since-file> <triage-label> <escalation-count-
           read -r _ _ _ stream_ts <<< "$stream_snapshot"
           stream_detail=", model stream silent for $(( $(date +%s) - stream_ts ))s (foreground request)"
         fi
-        # Wake triage (R1/R2/R3 + batching): a torn-down task and a declared-wait
-        # recheck do not re-alarm every STALE_ESCALATE_SECS. Decide before the
+        # Wake triage (R2/R4 + batching): a declared-wait recheck and a repeated
+        # undeclared escalation do not re-alarm every STALE_ESCALATE_SECS, while
+        # one carrying a guard note is new evidence R4 lets through. Decide before the
         # escalation counter moves, so a hold or suppression is not counted as an
         # escalation. The emit path below is the unchanged alarm.
-        wake_triage_gate stale "$task" "$win" "stale: $win (idle ${age}s, possible wedge$stream_detail)" "$STALE_ESCALATE_SECS"
+        wake_triage_gate stale "$task" "$win" "stale: $win (idle ${age}s, possible wedge$stream_detail)" "$STALE_ESCALATE_SECS" "$guard_note"
         case "$WAKE_TRIAGE_ACTION" in
           emit) ;;
           *)
@@ -2692,6 +2697,8 @@ wedge_timer_check() {  # <window> <since-file> <triage-label> <escalation-count-
             return 0
           fi
         fi
+        # Armed only now, so a failed append is retried rather than backed off.
+        wake_triage_wedge_backoff_arm "$task" "$win" "$STALE_ESCALATE_SECS"
         # The ladder's own step, not an episode end: this pane is still wedged,
         # so the idle timer restarts for the next rung of the same escalation
         # count and the cap that fired stays exactly where it is.
@@ -3977,6 +3984,30 @@ watcher_stop_signals() {
   trap 'exit 1' INT
 }
 
+# A registered custom check may declare its own minimum interval (the format is
+# owned by bin/fm-check-register.sh's header). 0 when <id>'s check is due this
+# sweep: it declares none, it was edited since its last run, or its interval has
+# elapsed. Reads the trusted snapshot, never the live file. Sets
+# CUSTOM_CHECK_RAN_MARKER to the mtime marker custom_check_ran stamps, or empty
+# when nothing is declared.
+CUSTOM_CHECK_RAN_MARKER=
+custom_check_due() {  # <id> <snapshot>
+  CUSTOM_CHECK_RAN_MARKER=
+  fm_custom_check_interval_read "$2"
+  [ -n "$FM_CUSTOM_CHECK_INTERVAL" ] || return 0
+  CUSTOM_CHECK_RAN_MARKER="$STATE/.check-last-run-$1"
+  [ ! "$STATE/$1.check.sh" -nt "$CUSTOM_CHECK_RAN_MARKER" ] || return 0
+  [ "$(age_of "$CUSTOM_CHECK_RAN_MARKER")" -ge "$FM_CUSTOM_CHECK_INTERVAL" ]
+}
+
+# Stamp the run only once its result is handled, so a result whose wake could
+# not be queued is read again on the next sweep. A stamp that cannot be written
+# leaves the check due, which is the undeclared cadence.
+custom_check_ran() {
+  [ -z "$CUSTOM_CHECK_RAN_MARKER" ] || touch "$CUSTOM_CHECK_RAN_MARKER" 2>/dev/null || true
+  CUSTOM_CHECK_RAN_MARKER=
+}
+
 run_check_capture() {
   local pgid rc=0
   fm_check_output_cleanup
@@ -5226,6 +5257,7 @@ while :; do
       watcher_checkpoint
       [ -e "$c" ] || continue
       is_pr_poll=0
+      CUSTOM_CHECK_RAN_MARKER=
       if [ "$(basename "$c")" = x-watch.check.sh ]; then
         if fmx_poll_shim_valid "$c" "$FM_HOME" "$FM_ROOT" \
           && [ -f "$FM_ROOT/bin/fm-x-poll.sh" ] && [ ! -L "$FM_ROOT/bin/fm-x-poll.sh" ]; then
@@ -5258,6 +5290,10 @@ while :; do
           out=$FM_CHECK_RESULT
         elif fm_custom_check_snapshot_prepare "$STATE" "$id"; then
           custom_snapshot=$FM_CUSTOM_CHECK_SNAPSHOT
+          if ! custom_check_due "$id" "$custom_snapshot"; then
+            fm_custom_check_snapshot_cleanup
+            continue
+          fi
           run_check_capture "$custom_snapshot" || exit 1
           out=$FM_CHECK_RESULT
           fm_custom_check_snapshot_cleanup
@@ -5284,6 +5320,7 @@ EOF
           if [ -n "$contribution_check_diagnostics" ]; then
             out=${contribution_check_diagnostics%$'\n'}
           elif [ -n "$contribution_check_output" ]; then
+            custom_check_ran
             continue
           fi
         fi
@@ -5415,6 +5452,7 @@ EOF
         # wake; a changed result re-surfaces.
         if wake_triage_check_repeat "$c" "$reason"; then
           fm_wake_append check "$c" "$reason" || exit 1
+          custom_check_ran
           touch "$STATE/.last-check"
           wake "$reason"
         else
@@ -5422,6 +5460,7 @@ EOF
           wake_triage_log check "$(basename "$c")" R3 suppress
         fi
       fi
+      custom_check_ran
       pr_poll_control_release || exit 1
     done
     if [ -n "$rejected_checks" ]; then

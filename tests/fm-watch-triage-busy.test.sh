@@ -371,6 +371,7 @@ test_busy_pane_stable_hash_escalates_past_turn_age_bound() {
 
   # Phase B: backdate the wedge timer past the threshold; the next poll escalates.
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_BUSY_TURN_MAX_SECS=1 FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 \
@@ -416,6 +417,7 @@ test_busy_pane_changing_hash_escalates_past_turn_age_bound() {
   # backdated wedge timer escalates exactly as the stable-hash case does.
   printf 'Working... (3601.2s)' > "$capture_file"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_BUSY_TURN_MAX_SECS=1 FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 \
@@ -442,6 +444,7 @@ test_busy_pane_turn_end_touch_resets_age() {
   printf '1\n' > "$state/.count-$key"
   # A wedge is already mid-escalation, as if several over-age polls already ran.
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   printf '1\n' > "$state/.wedge-escalations-$key"
   # The worker's most recent turn just completed: touching turn-ended resets age.
   touch "$state/busy-reset.turn-ended"
@@ -476,6 +479,7 @@ test_busy_pane_native_progress_resets_age() {
   printf '1\n' > "$state/.count-$key"
   # A wedge is already mid-escalation, as if several over-age polls already ran.
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   printf '1\n' > "$state/.wedge-escalations-$key"
   # The worker has progressed without completing its long native turn.
   touch "$state/busy-reset.progress"
@@ -528,6 +532,7 @@ test_busy_pane_repeated_escalation_reaches_demand_deep_inspection() {
   n=1
   while [ "$n" -le 3 ]; do
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     : > "$out"
     PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_STATE_OVERRIDE="$state" FM_BUSY_TURN_MAX_SECS=1 FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 \
@@ -635,6 +640,8 @@ test_busy_declared_pause_is_rechecked_not_wedge_escalated() {
   ack_stopped_cycle "$state" || fail "could not acknowledge the intentional lifted-pause priming stop"
 
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -722,6 +729,7 @@ test_afk_busy_declared_pause_hands_off_plain_stale() {
   printf 'working: resumed the review write-up\n' > "$statusf"
   sig=$(seen_sig "$statusf"); printf '%s' "$sig" > "$state/.seen-afk-review-scout_status"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -784,6 +792,7 @@ SH
   # An undeclared busy phase already ran the wedge timer and escalated twice
   # before the crew declared the wait.
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   printf '2\n' > "$state/.wedge-escalations-$key"
   date +%s > "$state/.writing-since-$key"
 
@@ -1873,6 +1882,7 @@ test_exit_picker_wedge_keeps_climbing() {
   reap "$pid"
   ack_stopped_cycle "$state" || fail "could not acknowledge the picker absorb"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" FM_STALE_ESCALATE_SECS=240 \
@@ -1886,6 +1896,7 @@ test_exit_picker_wedge_keeps_climbing() {
   grep -F 'demand-deep-inspection' "$out" >/dev/null && fail "escalation 1 demanded inspection: $(cat "$out")"
   ack_stopped_cycle "$state" || fail "could not acknowledge picker escalation 1"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   printf '2\n' > "$state/.wedge-escalations-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \

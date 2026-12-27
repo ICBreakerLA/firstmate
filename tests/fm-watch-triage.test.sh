@@ -2786,6 +2786,7 @@ test_stale_terminal_status_overridden_by_active_run() {
   # Phase B: backdate the idle timer past the threshold; the run genuinely
   # wedges and the next poll escalates exactly like the non-terminal case.
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 \
@@ -2839,6 +2840,7 @@ test_nonterminal_stale_provably_working_absorbed_then_escalated() {
   # Phase B: backdate the idle timer past the threshold; the next run escalates.
   # (The subsequent-sight timer path does not re-read the crew state.)
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 \
@@ -3377,6 +3379,7 @@ test_wedge_escalation_marks_demand_deep_inspection_after_threshold() {
     # the existing wedge-escalation tests' Phase B (the subsequent-sight timer
     # path does not re-read the crew state).
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     : > "$out"
     PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 \
@@ -3435,6 +3438,7 @@ test_wedge_escalation_backs_off_a_held_delivery_after_a_resolved_answer() {
 
   # Round 1: the crossed threshold emits one escalation and arms R2's marker.
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 \
@@ -3451,6 +3455,7 @@ test_wedge_escalation_backs_off_a_held_delivery_after_a_resolved_answer() {
   # Round 2: the same held delivery re-aged inside the backoff window raises no
   # second escalation and leaves the marker untouched.
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 \
@@ -3471,6 +3476,7 @@ test_wedge_escalation_backs_off_a_held_delivery_after_a_resolved_answer() {
   printf '%s %s %s' "$interval" "$(( $(date +%s) - 1 ))" "$next" \
     > "$state/.wake-backoff-held-delivery"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 \
@@ -3566,6 +3572,7 @@ test_pi_stream_silence_uses_inspection_timer() {
     if [ "$mode" = enabled ] || [ "$mode" = resumed ] || [ "$mode" = racing ]; then
       ack_stopped_cycle "$state" || fail "cannot acknowledge test stop"
       echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+      rm -f "$state/.wedge-backoff-$key"
       printf 'Working... next tick' > "$capture_file"
       if [ "$mode" = resumed ]; then
         "$ROOT/bin/fm-busy-event.sh" stream "$state" stream progress --gen "$gen" --request 1
@@ -3655,6 +3662,7 @@ test_pi_model_progress_and_legacy_fallback() {
       replaced) "$ROOT/bin/fm-busy-event.sh" stream "$state" stream open --gen "$gen" --request 2 ;;
     esac
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     echo 7 > "$state/.wedge-escalations-$key"
     if [ "$mode" = closed ] || [ "$mode" = replaced ]; then
       date +%s > "$state/.wedge-permanent-$key"
@@ -3737,6 +3745,7 @@ SH
         printf "1\n" > "$state/.wedge-escalations-$key"
       fi
       echo $(( $(date +%s) - 1500 )) > "$state/.stale-since-$key"
+      rm -f "$state/.wedge-backoff-$key"
       if [ "$uninterrupted" -eq 0 ]; then
         PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
         FM_STATE_OVERRIDE="$state" FM_STREAM_SILENT_MAX_SECS=300 FM_BUSY_TURN_MAX_SECS=99999 \
@@ -3794,6 +3803,7 @@ test_pi_stream_resume_restarts_capped_episode() {
     reap "$pid"
     ack_stopped_cycle "$state" || fail "$round admission acknowledgement failed"
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_STATE_OVERRIDE="$state" FM_STREAM_SILENT_MAX_SECS=300 FM_BUSY_TURN_MAX_SECS=99999 \
       FM_WEDGE_MAX_ESCALATIONS=1 FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 \
@@ -3849,6 +3859,7 @@ SH
       mkdir "$state/.wedge-escalations-$key"
     fi
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_STATE_OVERRIDE="$state" FM_STREAM_SILENT_MAX_SECS=300 FM_BUSY_TURN_MAX_SECS=99999 \
       FM_WEDGE_MAX_ESCALATIONS="$cap" FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 \
@@ -3886,6 +3897,7 @@ SH
       "$ROOT/bin/fm-busy-event.sh" stream "$state" stream close --gen "$gen" --request 1
     fi
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_STATE_OVERRIDE="$state" FM_STREAM_SILENT_MAX_SECS=300 FM_BUSY_TURN_MAX_SECS=99999 \
       FM_WEDGE_MAX_ESCALATIONS="$cap" FM_STALE_ESCALATE_SECS=240 FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 \
@@ -4730,6 +4742,7 @@ test_wedge_stream_stale_append_failure_alarms_and_survives() {
   reap "$pid"
   ack_stopped_cycle "$state" || fail "stream admission acknowledgement failed"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$state/.wake-queue"
   chmod 444 "$state/.wake-queue"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture" \

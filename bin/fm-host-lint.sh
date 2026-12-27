@@ -40,8 +40,9 @@
 # uses for a pull request, including files only the pipeline-fix patch touches.
 # That script owns when a change needs the full inventory instead (a lint
 # definition file or a sourced helper changed). The full inventory is also used
-# with --full, when no merge-base is found, and when HEAD has no commits beyond
-# it. The evidence names the scope that was linted.
+# with --full, when no merge-base is found, when HEAD has no commits beyond it,
+# and when the selection itself fails. The evidence names the scope that was
+# linted.
 #
 # Per-partition logs land in data/<id>/host-lint/ (or the --keep scratch dir).
 #

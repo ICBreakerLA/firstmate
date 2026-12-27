@@ -152,6 +152,108 @@ test_uncommitted_edits_are_reported_not_linted() {
   pass "uncommitted clone edits are reported but not linted"
 }
 
+# make_branch_fixture <dir>: a clone whose origin/main already carries a script
+# with a finding (bin/old-bad.sh), and whose head adds one clean script.
+make_branch_fixture() {
+  local d=$1
+  make_fixture "$d"
+  write_bad_script "$d/bin/old-bad.sh"
+  git -C "$d" add -A
+  git -C "$d" commit -qm base
+  git -C "$d" update-ref refs/remotes/origin/main HEAD
+  git -C "$d" checkout -q -b fm/x
+  printf '#!/usr/bin/env bash\necho new\n' > "$d/bin/new.sh"
+  git -C "$d" add -A
+  git -C "$d" commit -qm change
+}
+
+test_default_scope_is_the_changed_files() {
+  have_lint_tools || { pass "skipped changed scope (pinned ShellCheck/actionlint not installed)"; return; }
+  FIX_HOME=$TMP/changed-home
+  mkdir -p "$FIX_HOME/state" "$FIX_HOME/data/t8/host-lint"
+  local clone=$FIX_HOME/state/t8.sbx-clone out rc base
+  make_branch_fixture "$clone"
+  base=$(git -C "$clone" rev-parse --short=12 origin/main)
+  : > "$FIX_HOME/data/t8/host-lint/8.log"
+  out=$(run_host_lint t8 2>&1); rc=$?
+  expect_code 0 "$rc" "only the changed script is linted"
+  assert_contains "$out" "scope: 1 changed script(s) since $base" "evidence names the scope"
+  assert_contains "$out" "partitions: 1 run, 1 clean" "no partition runs without a script"
+  assert_absent "$FIX_HOME/data/t8/host-lint/8.log" "logs of an earlier, wider run are dropped"
+
+  out=$(run_host_lint t8 --full --partitions 2 2>&1); rc=$?
+  expect_code 1 "$rc" "--full lints unchanged scripts too"
+  assert_contains "$out" "bin/old-bad.sh:2 SC2154" "--full finds the older finding"
+
+  write_bad_script "$clone/bin/new.sh"
+  git -C "$clone" commit -qam bad
+  # A worker's local main can sit at its own head; origin/main still decides.
+  git -C "$clone" branch -f main HEAD
+  out=$(run_host_lint t8 2>&1); rc=$?
+  expect_code 1 "$rc" "a finding in a changed script"
+  assert_contains "$out" "bin/new.sh:2 SC2154" "the changed script is really linted"
+  assert_not_contains "$out" "old-bad.sh" "an unchanged script is out of scope"
+  pass "the default scope is the changed files, and --full widens it"
+}
+
+test_a_script_only_the_pipeline_patch_adds_is_in_scope() {
+  have_lint_tools || { pass "skipped patch scope (pinned ShellCheck/actionlint not installed)"; return; }
+  FIX_HOME=$TMP/patch-scope-home
+  mkdir -p "$FIX_HOME/state"
+  local clone=$FIX_HOME/state/t9.sbx-clone out rc
+  make_branch_fixture "$clone"
+  write_bad_script "$clone/bin/from-patch.sh"
+  git -C "$clone" add -A
+  git -C "$clone" diff --cached > "$TMP/t9.patch"
+  git -C "$clone" reset -q --hard
+  out=$(run_host_lint t9 --patch "$TMP/t9.patch" 2>&1); rc=$?
+  expect_code 1 "$rc" "a new script from the patch is linted"
+  assert_contains "$out" "scope: 2 changed script(s)" "the patch's script counts as changed"
+  assert_contains "$out" "bin/from-patch.sh:2 SC2154" "its finding is reported"
+  pass "changed-file scope covers a script only the pipeline fix adds"
+}
+
+test_lint_definition_change_keeps_the_full_inventory() {
+  have_lint_tools || { pass "skipped definition change (pinned ShellCheck/actionlint not installed)"; return; }
+  FIX_HOME=$TMP/definition-home
+  mkdir -p "$FIX_HOME/state"
+  local clone=$FIX_HOME/state/t10.sbx-clone out rc
+  make_branch_fixture "$clone"
+  printf '# trailing comment\n' >> "$clone/bin/fm-lint-workflows.sh"
+  git -C "$clone" commit -qam "touch lint definition"
+  out=$(run_host_lint t10 --partitions 2 2>&1); rc=$?
+  expect_code 1 "$rc" "unchanged scripts are linted again"
+  assert_contains "$out" "scope: full inventory (lint definition files changed)" "evidence says why the scope is full"
+  assert_contains "$out" "bin/old-bad.sh:2 SC2154" "a finding outside the diff is reported"
+  pass "a lint definition change keeps the full inventory"
+}
+
+test_partitions_run_one_at_a_time_by_default() {
+  have_lint_tools || { pass "skipped default concurrency (pinned ShellCheck/actionlint not installed)"; return; }
+  FIX_HOME=$TMP/serial-home
+  mkdir -p "$FIX_HOME/state" "$TMP/fakebin-serial"
+  make_fixture "$FIX_HOME/state/t11.sbx-clone"
+  # Notes every analysis that starts while another one is still running.
+  cat > "$TMP/fakebin-serial/shellcheck" <<'SH'
+#!/usr/bin/env bash
+case " $* " in *" --version "*) exec "$FM_REAL_SHELLCHECK" "$@" ;; esac
+echo run >> "$FM_SERIAL_DIR/runs"
+mkdir "$FM_SERIAL_DIR/busy" 2>/dev/null || { echo overlap >> "$FM_SERIAL_DIR/overlaps"; exit 0; }
+sleep 1
+rmdir "$FM_SERIAL_DIR/busy"
+SH
+  chmod +x "$TMP/fakebin-serial/shellcheck"
+  mkdir -p "$TMP/serial"
+  local out rc
+  # The host slot is off, so only this command's own default keeps runs apart.
+  out=$(FM_REAL_SHELLCHECK=$(command -v shellcheck) FM_SERIAL_DIR=$TMP/serial FM_LINT_HOST_SLOTS=0 \
+    PATH="$TMP/fakebin-serial:$PATH" run_host_lint t11 --partitions 3 2>&1); rc=$?
+  expect_code 0 "$rc" "serial run: $out"
+  assert_present "$TMP/serial/runs" "the stand-in linter was used"
+  assert_absent "$TMP/serial/overlaps" "no two analyses overlap by default"
+  pass "partitions run one at a time by default"
+}
+
 # fake_no_mistakes <fakebin> <pipeline-head> [<stale-flat-head-sha>]
 # Emits the real `axi status` shape: a flat run.head_sha scalar alongside the
 # nested branch_sync.pipeline.current_head the pipeline advances to on its own
@@ -357,6 +459,10 @@ test_clean_head_yields_approve_text_and_changes_nothing_else
 test_findings_yield_fix_text_with_file_and_line
 test_memory_fallback_passes_are_never_a_plain_approve
 test_uncommitted_edits_are_reported_not_linted
+test_default_scope_is_the_changed_files
+test_a_script_only_the_pipeline_patch_adds_is_in_scope
+test_lint_definition_change_keeps_the_full_inventory
+test_partitions_run_one_at_a_time_by_default
 test_exported_pipeline_patch_is_linted_on_top_of_the_head
 test_export_with_nothing_to_export_says_so
 test_export_prefers_pipeline_current_head_over_stale_flat_head_sha

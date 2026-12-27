@@ -1,0 +1,11 @@
+declaration: none; real bin/fm-watch.sh sweeping every 2s
+registered: state/noisy.check.sh
+check: LAB/state/noisy.check.sh: reading 1
+check: LAB/state/noisy.check.sh: reading 2
+check: LAB/state/noisy.check.sh: reading 3
+check: LAB/state/noisy.check.sh: reading 4
+check: LAB/state/noisy.check.sh: reading 5
+check: LAB/state/noisy.check.sh: reading 6
+check: LAB/state/noisy.check.sh: reading 7
+check: LAB/state/noisy.check.sh: reading 8
+-- after 20s: check executions=8, queued wakes=8

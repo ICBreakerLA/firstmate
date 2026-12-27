@@ -1,0 +1,6 @@
+1..4
+ok - a check's declared minimum interval skips early sweeps, elapses, resets on an edit, and is ignored when invalid
+ok - a wedge escalation writes its backoff marker on the live path, suppresses and doubles repeats, and resets on new status
+ok - an escalation carrying a guard note bypasses the repeat backoff
+ok - FM_WEDGE_MAX_ESCALATIONS still fires at its count of delivered escalations and then stays silent
+FM_TEST_COMPLETE

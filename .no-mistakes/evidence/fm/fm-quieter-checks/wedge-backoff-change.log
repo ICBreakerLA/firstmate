@@ -1,0 +1,12 @@
+real bin/fm-watch.sh, SIMULATED tmux pane; idle timer re-aged to 500s before every round (threshold 240s)
+round 1: escalated | stale: test:fm-wedge (idle 501s, possible wedge, escalation 1) | delivered=1 | marker gap=240
+round 2: quiet |  | delivered=1 | marker gap=240
+round 3: quiet |  | delivered=1 | marker gap=240
+-- gap elapsed
+round 4: escalated | stale: test:fm-wedge (idle 501s, possible wedge, escalation 2) | delivered=2 | marker gap=480
+round 5: quiet |  | delivered=2 | marker gap=480
+-- worker reports a new status line
+round 6: escalated | stale: test:fm-wedge (idle 500s, possible wedge, escalation 3, demand-deep-inspection: same pane has wedge-escalated 3 times in a row - do not re-absorb on the run-step/pane state alone) | delivered=3 | marker gap=240
+[2026-12-27T16:58:34+0000] stale wedge R4 suppress
+[2026-12-27T16:58:36+0000] stale wedge R4 suppress
+[2026-12-27T16:58:39+0000] stale wedge R4 suppress

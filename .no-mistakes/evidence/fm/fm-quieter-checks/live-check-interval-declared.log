@@ -1,0 +1,12 @@
+declaration: # fm-check-interval: 1800; real bin/fm-watch.sh sweeping every 2s
+registered: state/noisy.check.sh
+check: LAB/state/noisy.check.sh: reading 1
+Terminated                 sleep "$secs"
+-- after 20s: check executions=1, queued wakes=1
+-- edit and re-register (due at once, then held)
+registered: state/noisy.check.sh
+check: LAB/state/noisy.check.sh: reading 2
+-- after 12s: check executions=2, queued wakes=2
+-- run marker aged 7201s (interval elapsed)
+check: LAB/state/noisy.check.sh: reading 3
+-- after 12s: check executions=3, queued wakes=3

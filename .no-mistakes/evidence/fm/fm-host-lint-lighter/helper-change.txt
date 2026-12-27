@@ -1,0 +1,13 @@
+$ fm-host-lint.sh helper-change --partitions 2
+host lint for task helper-change (read-only evidence; this command answers no gate and approves nothing - firstmate decides and sends the answer)
+head: c985c3457c33991205ffc5e07b75cf4f269a9597
+pipeline-fix patch applied: none
+scope: full inventory (a sourced helper changed)
+partitions: 2 run, 1 clean, 1 with findings, 0 not judged (logs: /tmp/hl.rCK9GY/helper-change/data/helper-change/host-lint)
+findings (file:line code):
+  bin/old-bad.sh:2 SC2154 (warning): x is referenced but not assigned.
+  bin/old-bad.sh:2 SC2086 (info): Double quote to prevent globbing and word splitting.
+verdict: FIX
+answer to send (fix): host lint at c985c3457c33 found the findings listed above; fix them:   bin/old-bad.sh:2 SC2154 (warning): x is referenced but not assigned.;  bin/old-bad.sh:2 SC2086 (info): Double quote to prevent globbing and word splitting.
+send with: no-mistakes axi respond --action fix --findings <lint finding ids> --instructions "<the answer above>"
+exit=1

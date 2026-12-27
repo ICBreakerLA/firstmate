@@ -1,0 +1,10 @@
+$ fm-host-lint.sh delete-only
+host lint for task delete-only (read-only evidence; this command answers no gate and approves nothing - firstmate decides and sends the answer)
+head: f27a993374831ea19382b27924916b3a7d9537e9
+pipeline-fix patch applied: none
+scope: 0 changed script(s) since 1f582d5b18ce
+partitions: 1 run, 1 clean, 0 with findings, 0 not judged (logs: /tmp/hl.rCK9GY/delete-only/data/delete-only/host-lint)
+verdict: APPROVE
+answer to send (approve): host lint at f27a99337483 is clean on all 1 partitions (0 changed script(s) since 1f582d5b18ce); approve the lint gate
+send with: no-mistakes axi respond --action approve
+exit=0

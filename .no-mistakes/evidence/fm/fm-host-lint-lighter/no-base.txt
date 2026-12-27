@@ -1,0 +1,13 @@
+$ fm-host-lint.sh no-base --partitions 2
+host lint for task no-base (read-only evidence; this command answers no gate and approves nothing - firstmate decides and sends the answer)
+head: 1f582d5b18cea206717fd02eeb48928898f2c79b
+pipeline-fix patch applied: none
+scope: full inventory (no merge-base with main)
+partitions: 2 run, 1 clean, 1 with findings, 0 not judged (logs: /tmp/hl.rCK9GY/no-base/data/no-base/host-lint)
+findings (file:line code):
+  bin/old-bad.sh:2 SC2154 (warning): x is referenced but not assigned.
+  bin/old-bad.sh:2 SC2086 (info): Double quote to prevent globbing and word splitting.
+verdict: FIX
+answer to send (fix): host lint at 1f582d5b18ce found the findings listed above; fix them:   bin/old-bad.sh:2 SC2154 (warning): x is referenced but not assigned.;  bin/old-bad.sh:2 SC2086 (info): Double quote to prevent globbing and word splitting.
+send with: no-mistakes axi respond --action fix --findings <lint finding ids> --instructions "<the answer above>"
+exit=1

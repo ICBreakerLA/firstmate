@@ -1,0 +1,12 @@
+$ fm-host-lint.sh context-codes
+host lint for task context-codes (read-only evidence; this command answers no gate and approves nothing - firstmate decides and sends the answer)
+head: 1e7c7de10201d7e20fac4a055d80d8a2b3d4be90
+pipeline-fix patch applied: none
+scope: 1 changed script(s) since 1f582d5b18ce
+partitions: 1 run, 0 clean, 1 with findings, 0 not judged (logs: /tmp/hl.rCK9GY/context-codes/data/context-codes/host-lint)
+findings (file:line code):
+  bin/user.sh:5 SC2034 (warning): unused appears unused. Verify use (or export if used externally).
+verdict: FIX
+answer to send (fix): host lint at 1e7c7de10201 found the findings listed above; fix them:   bin/user.sh:5 SC2034 (warning): unused appears unused. Verify use (or export if used externally).
+send with: no-mistakes axi respond --action fix --findings <lint finding ids> --instructions "<the answer above>"
+exit=1

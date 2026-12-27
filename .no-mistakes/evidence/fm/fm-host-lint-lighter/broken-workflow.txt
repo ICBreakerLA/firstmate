@@ -1,0 +1,12 @@
+$ fm-host-lint.sh broken-workflow
+host lint for task broken-workflow (read-only evidence; this command answers no gate and approves nothing - firstmate decides and sends the answer)
+head: c991372cd058b2b78249c8cdb4ce4795552dbf1a
+pipeline-fix patch applied: none
+scope: 0 changed script(s) since 1f582d5b18ce
+partitions: 1 run, 0 clean, 1 with findings, 0 not judged (logs: /tmp/hl.rCK9GY/broken-workflow/data/broken-workflow/host-lint)
+other failures:
+  partition 1of1 failed with no ShellCheck finding:   ||4 |   a:|  |   ^~|
+verdict: FIX
+answer to send (fix): host lint at c991372cd058 found the findings listed above; fix them:  (also: lint failed outside ShellCheck findings, see /tmp/hl.rCK9GY/broken-workflow/data/broken-workflow/host-lint)
+send with: no-mistakes axi respond --action fix --findings <lint finding ids> --instructions "<the answer above>"
+exit=1

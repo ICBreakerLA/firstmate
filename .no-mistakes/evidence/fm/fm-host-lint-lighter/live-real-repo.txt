@@ -1,0 +1,10 @@
+$ fm-host-lint.sh live   # real firstmate clone, this change vs d45aa6fe
+host lint for task live (read-only evidence; this command answers no gate and approves nothing - firstmate decides and sends the answer)
+head: 9157c8c72c2c69b5488a8d23f2ed3231f83bb511
+pipeline-fix patch applied: none
+scope: 2 changed script(s) since d45aa6feb874
+partitions: 2 run, 2 clean, 0 with findings, 0 not judged (logs: /tmp/hl.rCK9GY/live/data/live/host-lint)
+verdict: APPROVE
+answer to send (approve): host lint at 9157c8c72c2c is clean on all 2 partitions (2 changed script(s) since d45aa6feb874); approve the lint gate
+send with: no-mistakes axi respond --action approve
+exit=0 elapsed=22s

@@ -1721,8 +1721,9 @@ wedge_task_is_local_model() {  # <task>
 # mid-request (a long prefill after a context compaction, when the pane and the
 # worktree both sit still for tens of minutes). Deliberately the same shape as
 # wedge_defer_writing: a DEFERRAL, not a cancellation - the idle timer restarts,
-# so the next window probes the server again and a prefill that ENDS is
-# escalating again within one STALE_ESCALATE_SECS - and a .localmodel-since-<key>
+# so the next window probes the server again and a prefill that ENDS is due to
+# escalate again within one STALE_ESCALATE_SECS (a repeat still waits out its R4
+# gap, bin/fm-wake-triage-lib.sh) - and a .localmodel-since-<key>
 # marker ages the whole deferral chain so the pane still re-surfaces once every
 # PAUSE_RESURFACE_SECS through the shared resurface_absorbed above, throttled by
 # its own .localmodel-resurfaced-<key> marker. The escalation counter is left
@@ -1987,9 +1988,10 @@ EOF
 # Defer ONE wedge escalation for a pane whose wait record explains the quiet
 # (wedge_wait_evidence above). Deliberately the same shape as
 # wedge_defer_writing: a DEFERRAL, not a cancellation, so the idle timer restarts
-# and the next window probes the evidence again - a wait that ends is escalating
-# again within one STALE_ESCALATE_SECS, which is why the worst-case detection
-# time for a pane that stops waiting does not move.
+# and the next window probes the evidence again - a wait that ends is due to
+# escalate again within one STALE_ESCALATE_SECS, which is why the worst-case time
+# to a first escalation for a pane that stops waiting does not move; a repeat
+# still waits out its R4 gap (bin/fm-wake-triage-lib.sh).
 # Every word of the recheck that could be wrong per kind of evidence - the human
 # it names, the action it asks for, the age it publishes - is READ FROM THE
 # RECORD rather than re-derived here, so this function cannot word one kind of

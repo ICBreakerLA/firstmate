@@ -4,16 +4,22 @@
 #
 # A sandboxed worker's no-mistakes pipeline cannot run ShellCheck, so it parks at
 # the lint step. This script lints the worker's clone on the host with the
-# repository's own bin/fm-lint.sh, one `--partition KofN` per partition, runs the
-# partitions in parallel, and prints a short verdict: the head linted, the
-# partitions run, every finding as file:line, and the exact answer text to send.
+# repository's own bin/fm-lint.sh, one `--partition KofN` per partition and one
+# partition at a time by default, and prints a short verdict: the head linted,
+# the scope, the partitions run, every finding as file:line, and the exact
+# answer text to send.
 # It NEVER answers, approves, fixes, or skips a gate and never calls
 # `no-mistakes`; firstmate decides and sends the printed answer itself.
 #
 # Usage (host, firstmate):
 #   fm-host-lint.sh <task-id> [options]
-#     --partitions <N>   split the inventory N ways, 2 to 8 (default 8)
-#     --parallel <P>     run P partitions at once (default 4)
+#     --full             lint the whole inventory, not only the changed files
+#     --partitions <N>   split the inventory N ways, 2 to 8 (default 8; a
+#                        changed-file run never uses more than it has scripts)
+#     --parallel <P>     run P partitions at once (default 1: one ShellCheck can
+#                        need about 10 GB). Above 1, bin/fm-lint.sh's host-wide
+#                        slot still admits one run at a time unless
+#                        FM_LINT_HOST_SLOTS is raised to match.
 #     --jobs <1|2>       ShellCheck workers inside each partition (default 1)
 #     --patch <file>     lint this exported pipeline-fix patch applied on the head
 #     --no-patch         ignore data/<id>/pipeline-fix.patch and lint the head alone
@@ -28,6 +34,15 @@
 # base is not the clone's current HEAD is stale and is refused, not guessed at.
 # The scratch checkout's own bin/fm-lint.sh is the linter, so the definition
 # linted against is the one the change ships with; nothing else is added.
+#
+# Scope: `bin/fm-lint.sh --changed` against the merge-base of the clone's
+# origin/main (else its local main) and HEAD, the same source-aware selection CI
+# uses for a pull request, including files only the pipeline-fix patch touches.
+# That script owns when a change needs the full inventory instead (a lint
+# definition file or a sourced helper changed). The full inventory is also used
+# with --full, when no merge-base is found, and when HEAD has no commits beyond
+# it. The evidence names the scope that was linted.
+#
 # Per-partition logs land in data/<id>/host-lint/ (or the --keep scratch dir).
 #
 # Exit status: 0 every partition clean (verdict APPROVE), 1 findings (verdict
@@ -92,13 +107,14 @@ export_patch() {
 
 ID=
 PARTS=8
-PAR=4
+PAR=1
 JOBS=1
 PATCH=
 NOPATCH=0
 CLONE=
 KEEP=0
 EXPORT=0
+FULL=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h | --help) usage; exit 0 ;;
@@ -116,6 +132,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     --no-patch) NOPATCH=1 ;;
     --keep) KEEP=1 ;;
+    --full) FULL=1 ;;
     -*) die "unknown option $1 (see --help)" ;;
     *) [ -z "$ID" ] || die "one task id only"; ID=$1 ;;
   esac
@@ -151,11 +168,46 @@ if ! git clone -q --no-checkout --no-hardlinks "$CLONE" "$SRC" 2>/dev/null \
   die "could not export HEAD ${HEAD:0:12} of $CLONE"
 fi
 if [ -n "$PATCH" ]; then
-  git -C "$SRC" apply --whitespace=nowarn "$PATCH" 2>/dev/null \
+  # --index, because changed-file selection reads git diff, which omits untracked files.
+  git -C "$SRC" apply --index --whitespace=nowarn "$PATCH" 2>/dev/null \
     || die "patch $PATCH does not apply on HEAD ${HEAD:0:12}"
 fi
 [ -x "$SRC/bin/fm-lint.sh" ] || die "the clone has no bin/fm-lint.sh; this helper lints firstmate's own repository"
 DIRTY=$(git -C "$CLONE" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+
+# Decide the scope. The merge-base comes from the clone's own refs, because the
+# scratch checkout's origin/main is only the clone's local main branch.
+CHANGED=0
+BASE=
+if [ "$FULL" -eq 1 ]; then
+  SCOPE="full inventory (--full)"
+else
+  for ref in refs/remotes/origin/main refs/heads/main; do
+    git -C "$CLONE" rev-parse --verify --quiet "$ref^{commit}" >/dev/null || continue
+    BASE=$(git -C "$CLONE" merge-base "$ref" "$HEAD" 2>/dev/null) || BASE=
+    break
+  done
+  if [ -z "$BASE" ]; then
+    SCOPE="full inventory (no merge-base with main)"
+  elif [ "$BASE" = "$HEAD" ]; then
+    SCOPE="full inventory (the head has no commits beyond main)"
+  elif ! git -C "$SRC" update-ref refs/remotes/origin/main "$BASE" 2>/dev/null \
+    || ! selected=$(cd "$SRC" && bin/fm-lint.sh --changed --list-files 2>"$WORK/scope.err"); then
+    SCOPE="full inventory (changed-file selection failed)"
+  else
+    why=$(sed -n 's/^fm-lint\.sh: \(.*\); using full canonical lint$/\1/p' "$WORK/scope.err")
+    if [ -n "$why" ]; then
+      SCOPE="full inventory ($why)"
+    else
+      CHANGED=1
+      count=$(printf '%s' "$selected" | grep -c '^')
+      SCOPE="$count changed script(s) since ${BASE:0:12}"
+      # At least one partition always runs: it also owns the workflow and
+      # backend-purity checks.
+      [ "$count" -ge "$PARTS" ] || PARTS=$((count > 0 ? count : 1))
+    fi
+  fi
+fi
 
 LOGS=$WORK/logs
 mkdir -p "$LOGS"
@@ -164,7 +216,9 @@ while [ "$k" -le "$PARTS" ]; do
   while [ "$(jobs -rp | wc -l | tr -d ' ')" -ge "$PAR" ]; do sleep 1; done
   (
     cd "$SRC" || exit 99
-    FM_LINT_JOBS=$JOBS bin/fm-lint.sh --partition "${k}of${PARTS}" > "$LOGS/$k.log" 2>&1
+    set -- --partition "${k}of${PARTS}"
+    [ "$CHANGED" -eq 0 ] || set -- --changed "$@"
+    FM_LINT_JOBS=$JOBS bin/fm-lint.sh "$@" > "$LOGS/$k.log" 2>&1
     echo $? > "$LOGS/$k.rc"
   ) &
   k=$((k + 1))
@@ -203,6 +257,8 @@ done
 if [ "$KEEP" -eq 1 ]; then
   KEPT=$WORK
 else
+  # An earlier run may have used more partitions; its logs must not mix in.
+  rm -f "$DATA/$ID/host-lint/"*.log "$DATA/$ID/host-lint/"*.rc
   mkdir -p "$DATA/$ID/host-lint" 2>/dev/null && cp "$LOGS"/* "$DATA/$ID/host-lint/" 2>/dev/null
   KEPT=$DATA/$ID/host-lint
 fi
@@ -211,6 +267,7 @@ echo "host lint for task $ID (read-only evidence; this command answers no gate a
 echo "head: $HEAD"
 if [ -n "$PATCH" ]; then echo "pipeline-fix patch applied: $PATCH"; else echo "pipeline-fix patch applied: none"; fi
 [ "$DIRTY" -eq 0 ] || echo "note: the clone has $DIRTY uncommitted path(s); only the committed head was linted"
+echo "scope: $SCOPE"
 echo "partitions: $PARTS run, $clean clean, $bad with findings, $unjudged not judged (logs: $KEPT)"
 if [ -n "$findings" ]; then
   echo "findings (file:line code):"
@@ -238,7 +295,7 @@ elif [ -n "$reduced" ]; then
   exit 4
 else
   echo "verdict: APPROVE"
-  echo "answer to send (approve): host lint at ${HEAD:0:12} is clean on all $PARTS partitions; approve the lint gate"
+  echo "answer to send (approve): host lint at ${HEAD:0:12} is clean on all $PARTS partitions ($SCOPE); approve the lint gate"
   echo "send with: no-mistakes axi respond --action approve"
   exit 0
 fi

@@ -246,6 +246,7 @@ wake_triage_gate() {
       return 0
     fi
   elif [ -z "$evidence" ] && ! wake_triage_wedge_backoff_due "$task" "$key"; then
+    # shellcheck disable=SC2034 # Result variable, read by the caller (fm-watch.sh) after the gate returns.
     WAKE_TRIAGE_ACTION=suppress
     wake_triage_log "$kind" "$task" R4 suppress
   fi

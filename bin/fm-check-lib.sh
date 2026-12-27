@@ -80,6 +80,7 @@ fm_custom_check_interval_read() {  # <check-file>
       '# fm-check-interval: '*)
         value=${line#'# fm-check-interval: '}
         if [[ "$value" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$value" -le 86400 ]; then
+          # shellcheck disable=SC2034 # read by bin/fm-watch.sh
           FM_CUSTOM_CHECK_INTERVAL=$value
         fi
         return 0

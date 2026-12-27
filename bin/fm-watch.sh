@@ -1419,9 +1419,9 @@ _wedge_cap_int() {
 
 # Upper bound on consecutive wedge escalations for a single (window) before a
 # PERMANENTLY-WEDGED wake is emitted and the window-scoped cap marker is written.
-# Disabled by default (0): the unconfigured path keeps the existing
-# escalates-every-STALE_ESCALATE_SECS behavior, so this never changes anything
-# unless the captain sets it. Past the bound the wake is published once and the
+# Disabled by default (0): the unconfigured path keeps escalating without a
+# ceiling, on the spacing R4 in bin/fm-wake-triage-lib.sh sets, so this never
+# changes anything unless the captain sets it. Past the bound the wake is published once and the
 # cap marker silences further wakes for this WINDOW until FM_CAP_HORIZON_SECS
 # elapses, the crew resumes (the marker is per-window wedge bookkeeping and is
 # cleared with the rest of it), or the operator manually removes it.
@@ -2562,12 +2562,12 @@ wedge_timer_check() {  # <window> <since-file> <triage-label> <escalation-count-
           read -r _ _ _ stream_ts <<< "$stream_snapshot"
           stream_detail=", model stream silent for $(( $(date +%s) - stream_ts ))s (foreground request)"
         fi
-        # Wake triage (R2/R4 + batching): a declared-wait recheck and, where
-        # config/wedge-backoff opts in, a repeated undeclared escalation do not
-        # re-alarm every STALE_ESCALATE_SECS. Decide before the
+        # Wake triage (R2/R4 + batching): a declared-wait recheck and a repeated
+        # undeclared escalation do not re-alarm every STALE_ESCALATE_SECS, while
+        # one carrying a guard note is new evidence R4 lets through. Decide before the
         # escalation counter moves, so a hold or suppression is not counted as an
         # escalation. The emit path below is the unchanged alarm.
-        wake_triage_gate stale "$task" "$win" "stale: $win (idle ${age}s, possible wedge$stream_detail)" "$STALE_ESCALATE_SECS"
+        wake_triage_gate stale "$task" "$win" "stale: $win (idle ${age}s, possible wedge$stream_detail)" "$STALE_ESCALATE_SECS" "$guard_note"
         case "$WAKE_TRIAGE_ACTION" in
           emit) ;;
           *)

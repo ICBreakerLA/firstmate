@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Behavior tests for how often the watcher repeats itself (bin/fm-watch.sh): a
-# custom check's own declared minimum interval, and the opt-in backoff between
-# repeated wedge escalations (config/wedge-backoff). Shared fixtures live in
+# custom check's own declared minimum interval, and the backoff between
+# repeated wedge escalations (R4 in bin/fm-wake-triage-lib.sh). Shared fixtures live in
 # tests/watch-triage-helpers.sh.
 set -u
 
@@ -107,11 +107,10 @@ expire_backoff() {  # <marker>
   printf '%s %s\n%s\n' "$interval" "$(( $(date +%s) - 1 ))" "$sig" > "$1"
 }
 
-test_repeat_wedge_escalations_back_off_when_opted_in() {
+test_repeat_wedge_escalations_back_off() {
   local dir marker key r
   dir=$(wedge_threshold_fixture wedge-backoff 'working: still compiling' 0 500)
   key=$(watch_window_key test:fm-wedge); marker="$dir/state/.wedge-backoff-$key"
-  : > "$dir/config/wedge-backoff"
 
   r=$(escalation_round "$dir"); [ "$r" = escalated ] || fail "the first escalation was delayed"
   [ "$(awk 'NR == 1 { print $1 }' "$marker" 2>/dev/null)" = 240 ] || fail "the live escalation wrote no backoff marker"
@@ -128,24 +127,30 @@ test_repeat_wedge_escalations_back_off_when_opted_in() {
   printf '%s' "$(seen_sig "$dir/state/wedge.status")" > "$dir/state/.seen-wedge_status"
   r=$(escalation_round "$dir"); [ "$r" = escalated ] || fail "a new status line did not reset the backoff"
   [ "$(awk 'NR == 1 { print $1 }' "$marker")" = 240 ] || fail "the reset did not restore the base gap"
-  pass "config/wedge-backoff writes its marker on the live path, suppresses and doubles repeats, and resets on new status"
+  pass "a wedge escalation writes its backoff marker on the live path, suppresses and doubles repeats, and resets on new status"
 }
 
-test_wedge_backoff_is_off_without_the_flag() {
-  local dir key
-  dir=$(wedge_threshold_fixture wedge-backoff-off 'working: still compiling' 0 500)
-  key=$(watch_window_key test:fm-wedge)
+test_guard_noted_escalation_is_not_held_as_a_repeat() {
+  local dir marker guard
+  dir=$(wedge_threshold_fixture wedge-backoff-guard 'working: still compiling' 0 500)
+  marker="$dir/state/.wedge-backoff-$(watch_window_key test:fm-wedge)"
   [ "$(escalation_round "$dir")" = escalated ] || fail "the first escalation did not fire"
-  [ "$(escalation_round "$dir")" = escalated ] || fail "the unconfigured ladder stopped repeating"
-  [ ! -e "$dir/state/.wedge-backoff-$key" ] || fail "an unconfigured home wrote a backoff marker"
-  pass "without config/wedge-backoff every threshold still escalates"
+  [ -e "$marker" ] || fail "fixture: no backoff stands, so a bypass would prove nothing"
+  guard="$dir/ticket"
+  printf '#!/bin/sh\nprintf "%%s\\n" %s\n' "'{\"name\":\"ticket\",\"status\":\"CRITICAL\",\"recommendation\":\"held by a live job\"}'" > "$guard"
+  chmod 0755 "$guard"
+  printf '%s\n' "$guard" > "$dir/config/wedge-evidence-guards"
+  chmod 0600 "$dir/config/wedge-evidence-guards"
+  [ "$(escalation_round "$dir" FM_WEDGE_GUARD_DEFER_MAX=0)" = escalated ] \
+    || fail "an escalation naming a CRITICAL guard was held inside the backoff gap"
+  grep -q 'guard ticket still reports CRITICAL' "$dir/watch.out" || fail "the escalation did not name the guard: $(cat "$dir/watch.out")"
+  pass "an escalation carrying a guard note bypasses the repeat backoff"
 }
 
 test_wedge_backoff_keeps_the_escalation_cap() {
   local dir key
   dir=$(wedge_threshold_fixture wedge-backoff-cap 'working: still compiling' 0 500)
   key=$(watch_window_key test:fm-wedge)
-  : > "$dir/config/wedge-backoff"
   [ "$(escalation_round "$dir" FM_WEDGE_MAX_ESCALATIONS=2)" = escalated ] || fail "the first escalation did not fire"
   [ "$(escalation_round "$dir" FM_WEDGE_MAX_ESCALATIONS=2)" = quiet ] || fail "a repeat inside the gap reached the cap early"
   expire_backoff "$dir/state/.wedge-backoff-$key"
@@ -159,6 +164,6 @@ test_wedge_backoff_keeps_the_escalation_cap() {
 
 fm_test_run \
   test_check_declares_its_own_minimum_interval \
-  test_repeat_wedge_escalations_back_off_when_opted_in \
-  test_wedge_backoff_is_off_without_the_flag \
+  test_repeat_wedge_escalations_back_off \
+  test_guard_noted_escalation_is_not_held_as_a_repeat \
   test_wedge_backoff_keeps_the_escalation_cap

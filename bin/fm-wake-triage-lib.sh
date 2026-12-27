@@ -23,14 +23,14 @@
 #         state/.wake-backoff-sig-<task>  the latest status line it was set for
 #   R3  a repeated identical check: result for the same key adds no new wake.
 #       State: state/.wake-check-seen-<sanitized-key> holds the last reason.
-#
-# One rule is opt-in, on the presence of config/wedge-backoff:
 #   R4  a repeated "possible wedge" stale: for a worker that is NOT in a
 #       declared wait backs off on R2's schedule: the first escalation of an
 #       episode is never delayed, the second is allowed one gap later, and the
 #       gap then doubles up to 2 hours. A new status line or the end of the
 #       wedge episode resets it. A suppressed repeat does not advance the
 #       escalation count, so FM_WEDGE_MAX_ESCALATIONS still counts wakes.
+#       An escalation that carries new evidence (a guard note) is not a repeat
+#       and is never held.
 #       State: state/.wedge-backoff-<window-key>, "<interval> <next-allowed>"
 #       then the latest status line it was set for.
 #
@@ -155,11 +155,6 @@ wake_triage_backoff_allow() {
   return 1
 }
 
-# R4 opt-in: 0 when config/wedge-backoff is present.
-wake_triage_wedge_backoff_on() {
-  [ -e "$CONFIG/wedge-backoff" ]
-}
-
 # Load a window's R4 marker into R4_INTERVAL and R4_NEXT. 1 when there is no
 # usable marker for the task's current status line, so the caller starts afresh.
 wake_triage_wedge_backoff_read() {  # <task> <window>
@@ -184,7 +179,6 @@ wake_triage_wedge_backoff_due() {  # <task> <window>
 # the wake is durably queued. A declared wait is R2's, and is left to it.
 wake_triage_wedge_backoff_arm() {  # <task> <window> <gap>
   local task=$1 win=$2 gap=$3 interval sig
-  wake_triage_wedge_backoff_on || return 0
   ! wake_triage_declared_wait "$STATE/$task.status" || return 0
   if wake_triage_wedge_backoff_read "$task" "$win"; then
     interval=$(( R4_INTERVAL * 2 ))
@@ -220,8 +214,8 @@ wake_triage_r1_guard() {
   return 0
 }
 
-# The gate. <kind> <task> <key> <reason> [current-gap]. Sets WAKE_TRIAGE_ACTION to
-# emit (proceed exactly as the caller already would), suppress (R2: do not emit),
+# The gate. <kind> <task> <key> <reason> [current-gap] [new-evidence]. Sets WAKE_TRIAGE_ACTION to
+# emit (proceed exactly as the caller already would), suppress (R2/R4: do not emit),
 # or hold (batching: the row is held for the window). Only stale: wakes are gated;
 # signal:, check: and heartbeat are urgent and emit as-is (check dedup is applied
 # at its own site). The gate owns the R2 declared-wait backoff and R4, called from
@@ -233,7 +227,7 @@ wake_triage_r1_guard() {
 # its direct-drive tests exercise no-meta lanes that must still escalate. The R1
 # guard therefore lives at the other stale sites, where it owns the teardown race.
 wake_triage_gate() {
-  local kind=$1 task=$2 key=$3 reason=$4 gap=${5:-${STALE_ESCALATE_SECS:-240}}
+  local kind=$1 task=$2 key=$3 reason=$4 gap=${5:-${STALE_ESCALATE_SECS:-240}} evidence=${6-}
   WAKE_TRIAGE_ACTION=emit
   [ "$kind" = stale ] || return 0
   if [ -n "$task" ] && wake_triage_declared_wait "$STATE/$task.status"; then
@@ -251,7 +245,7 @@ wake_triage_gate() {
       wake_triage_log "$kind" "$task" batch hold
       return 0
     fi
-  elif wake_triage_wedge_backoff_on && ! wake_triage_wedge_backoff_due "$task" "$key"; then
+  elif [ -z "$evidence" ] && ! wake_triage_wedge_backoff_due "$task" "$key"; then
     WAKE_TRIAGE_ACTION=suppress
     wake_triage_log "$kind" "$task" R4 suppress
   fi

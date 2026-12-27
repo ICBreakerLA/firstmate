@@ -106,6 +106,7 @@ parity_run() {  # <dir> <watch> <label> <crew-state> <cap-assignment> [extra-env
   [ -n "$cap_assignment" ] && cap_args+=("$cap_assignment")
   out="$dir/watch.out"
   echo $(( $(date +%s) - 500 )) > "$dir/state/.stale-since-$PARITY_KEY"
+  rm -f "$dir/state/.wedge-backoff-$PARITY_KEY"
   : > "$out"
   # The successor mode is what lets one watcher run carry a whole ladder: it
   # keeps the watcher in its poll loop instead of handing the wake to a

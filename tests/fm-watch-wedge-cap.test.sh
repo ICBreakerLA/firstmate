@@ -135,6 +135,7 @@ poll_wedge_round() {
   window="test:fm-wedge-cap-$(basename "$dir" | sed -e 's/^wedge-cap-//' )"
   key=$(watch_window_key "$window")
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   # shellcheck disable=SC2086
   env FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
@@ -167,6 +168,7 @@ poll_capped_wedge_round() {  # <dir> <max> <extra-env> <exit|absorb>
   window="test:fm-wedge-cap-$(basename "$dir" | sed -e 's/^wedge-cap-//' )"
   key=$(watch_window_key "$window")
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   # shellcheck disable=SC2086
   env FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
@@ -227,6 +229,7 @@ hold_capped_polls() {  # <dir> <max> <stale-secs> <timer-age-secs> <cycles> [ext
   window="test:fm-wedge-cap-$(basename "$dir" | sed -e 's/^wedge-cap-//' )"
   key=$(watch_window_key "$window")
   echo $(( $(date +%s) - timer_age )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   # shellcheck disable=SC2086
   env FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
@@ -288,6 +291,7 @@ test_wedge_cap_disabled_by_default() {
   n=1
   while [ "$n" -le 5 ]; do
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     : > "$out"
     PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -374,6 +378,7 @@ test_wedge_cap_silences_subsequent_polls_for_same_hash() {
   while [ "$i" -lt 5 ]; do
     i=$((i + 1))
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     : > "$out"
     PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -432,6 +437,7 @@ test_wedge_cap_window_marker_silences_hash_churning_busy_pane() {
   n=1; max=3
   while [ "$n" -le "$max" ]; do
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     : > "$out"
     PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -457,6 +463,7 @@ test_wedge_cap_window_marker_silences_hash_churning_busy_pane() {
     # marker has to stop.
     printf '%s' "$(hash_text "churning wedged pane iteration $i fresh content")" > "$state/.hash-$key"
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     # Record the fresh hash as this window's already-classified stale hash, the
     # state a pane that re-renders twice settles into. The FIRST-SIGHT route
     # would classify the new hash and publish nothing, so the poll would never
@@ -534,6 +541,7 @@ test_wedge_cap_expires_after_horizon() {
   # the marker.
   printf '%s' "$new_hash" > "$state/.stale-$key"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -558,6 +566,7 @@ test_wedge_cap_expires_after_horizon() {
   # the window stays silent. The idle timer is replanted so this poll reaches
   # the marker consult instead of waiting out the threshold.
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -588,6 +597,7 @@ test_wedge_cap_expires_after_horizon() {
   printf '%s\n' "$(( max - 1 ))" > "$state/.wedge-escalations-$key"
   printf '3\n' > "$state/.count-$key"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -634,6 +644,7 @@ test_wedge_cap_operator_can_rm_marker() {
   rm -f "$state/.wedge-permanent-$key"
   printf '1\n' > "$state/.count-$key"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -689,6 +700,7 @@ test_wedge_cap_validates_invalid_overrides() {
   n=1
   while [ "$n" -le 4 ]; do
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     : > "$out"
     PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -776,6 +788,7 @@ test_wedge_cap_rollback_writes_sentinel_on_marker_failure() {
   mkdir -p "$marker_window/blocker"
   mkdir -p "$state/.wedge-escalations-$key"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -797,6 +810,7 @@ test_wedge_cap_rollback_writes_sentinel_on_marker_failure() {
   local queue_before
   queue_before=$(cat "$state/.wake-queue" 2>/dev/null || true)
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_WATCH_HANDLING_SUCCESSOR=1 \
@@ -824,6 +838,7 @@ test_wedge_cap_rollback_writes_sentinel_on_marker_failure() {
   # invalid one, so the documented default applies and the sentinel holds.
   : > "$state/.watch-triage.log"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_WATCH_HANDLING_SUCCESSOR=1 \
@@ -889,6 +904,8 @@ test_wedge_cap_unwritable_escalation_count_fails_safe() {
   mkdir -p "$state/.wedge-escalations-$key"
 
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -1048,6 +1065,8 @@ SHIM
   chmod +x "$fakebin/rm"
 
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -1079,6 +1098,7 @@ SHIM
   # stays where it is.
   queue_before=$(cat "$state/.wake-queue" 2>/dev/null || true)
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_WATCH_HANDLING_SUCCESSOR=1 \
@@ -1155,6 +1175,7 @@ test_wedge_cap_releases_after_genuine_recovery() {
   export FM_FAKE_CREW_STATE='state: working · source: run-step · validating (running)'
   rm -f "$state/fm-wedge-cap-recovery.turn-ended"
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -1202,6 +1223,7 @@ test_wedge_cap_publishes_one_terminal_wake_under_persistent_marker_failure() {
   cycle=1
   while [ "$cycle" -le 2 ]; do
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     : > "$out"
     PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -1302,6 +1324,7 @@ test_wedge_cap_releases_after_declared_wait() {
   # The crew wedges again: the escalation must reach the supervisor off a fresh
   # counter, not as the cap's silence.
   echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+  rm -f "$state/.wedge-backoff-$key"
   : > "$out"
   PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
@@ -1530,6 +1553,7 @@ test_wedge_cap_unwritable_terminal_marker_does_not_flood() {
   cycle=1
   while [ "$cycle" -le 2 ]; do
     echo $(( $(date +%s) - 500 )) > "$state/.stale-since-$key"
+    rm -f "$state/.wedge-backoff-$key"
     : > "$out"
     PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_STATE_OVERRIDE="$state" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \

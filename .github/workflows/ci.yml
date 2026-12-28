@@ -104,19 +104,43 @@ jobs:
             exit 1
           }
           tmux -V
-      - name: Install tasks-axi for backlog-handoff delegation
+      # npm tools are cached beside the pinned ShellCheck/actionlint tools, in
+      # their own cache entry keyed on the exact package pins: changing a pin
+      # here misses the cache, so the next run reinstalls and re-saves it. The
+      # install step re-checks the cached versions, so a restored tree can never
+      # supply a version other than the pins below. Runtime-facing Pi extension
+      # probes need the installed public package to avoid capability skips;
+      # tests/fm-pi-primary-types.test.sh owns its separate compiler deps.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/fm-ci-tools/npm
+          key: fm-ci-npm-${{ runner.os }}-${{ runner.arch }}-tasks-axi-0.2.6-pi-coding-agent-1.5.0
+      - name: Install cached npm tools
         run: |
           set -eu
-          npm install -g tasks-axi
+          prefix="$RUNNER_TEMP/fm-ci-tools/npm"
+          # Point npm's global prefix at the cached tree for the rest of the job,
+          # so `npm root -g` and every PATH lookup agree on where they live.
+          export NPM_CONFIG_PREFIX="$prefix"
+          echo "NPM_CONFIG_PREFIX=$prefix" >> "$GITHUB_ENV"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          export PATH="$prefix/bin:$PATH"
+          pin_version() {
+            node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version || "")' "$1" 2>/dev/null
+          }
+          # Keep the installed versions identical to what the pins name: a
+          # version mismatch (a stale tree from another key) reinstalls.
+          if [ "$(pin_version "$prefix/lib/node_modules/tasks-axi/package.json")" = "0.2.6" ] &&
+             [ "$(pin_version "$prefix/lib/node_modules/@earendil-works/pi-coding-agent/package.json")" = "1.5.0" ]; then
+            echo "npm tools restored from cache"
+          else
+            # Pin the Pi package 1.5.0: 1.5.1 changed an internal
+            # pendingBashComponents shape the calm queued-row patch relies on.
+            # Pin tasks-axi 0.2.6: the version the unpinned install resolved,
+            # the repository's declared floor, and the macOS job's pin.
+            npm install -g tasks-axi@0.2.6 @earendil-works/pi-coding-agent@1.5.0
+          fi
           tasks-axi --version
-      # Runtime-facing Pi extension probes need the installed public package
-      # to avoid capability skips. tests/fm-pi-primary-types.test.sh owns its
-      # separate compiler dependencies. Pin 1.5.0: 1.5.1 changed an internal
-      # pendingBashComponents shape the calm queued-row patch relies on.
-      - name: Install the Pi package for the Pi extension tests
-        run: |
-          set -eu
-          npm install -g @earendil-works/pi-coding-agent@1.5.0
           npm ls -g --depth 0 @earendil-works/pi-coding-agent
       - name: Run portable serial shard ${{ matrix.shard }}
         env:
@@ -165,16 +189,41 @@ jobs:
           set -eu
           bin/fm-install-actionlint.sh "$RUNNER_TEMP/fm-ci-tools"
           echo "$RUNNER_TEMP/fm-ci-tools" >> "$GITHUB_PATH"
-      - name: Install tasks-axi
+      # npm tools are cached beside the pinned ShellCheck/actionlint tools, in
+      # their own cache entry keyed on the exact package pins: changing a pin
+      # here misses the cache, so the next run reinstalls and re-saves it. The
+      # install step re-checks the cached versions, so a restored tree can never
+      # supply a version other than the pins below.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/fm-ci-tools/npm
+          key: fm-ci-npm-${{ runner.os }}-${{ runner.arch }}-tasks-axi-0.2.6-pi-coding-agent-1.5.0
+      - name: Install cached npm tools
         run: |
           set -eu
-          npm install -g tasks-axi
+          prefix="$RUNNER_TEMP/fm-ci-tools/npm"
+          # Point npm's global prefix at the cached tree for the rest of the job,
+          # so `npm root -g` and every PATH lookup agree on where they live.
+          export NPM_CONFIG_PREFIX="$prefix"
+          echo "NPM_CONFIG_PREFIX=$prefix" >> "$GITHUB_ENV"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          export PATH="$prefix/bin:$PATH"
+          pin_version() {
+            node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version || "")' "$1" 2>/dev/null
+          }
+          # Keep the installed versions identical to what the pins name: a
+          # version mismatch (a stale tree from another key) reinstalls.
+          if [ "$(pin_version "$prefix/lib/node_modules/tasks-axi/package.json")" = "0.2.6" ] &&
+             [ "$(pin_version "$prefix/lib/node_modules/@earendil-works/pi-coding-agent/package.json")" = "1.5.0" ]; then
+            echo "npm tools restored from cache"
+          else
+            # Pin the Pi package 1.5.0: 1.5.1 changed an internal
+            # pendingBashComponents shape the calm queued-row patch relies on.
+            # Pin tasks-axi 0.2.6: the version the unpinned install resolved,
+            # the repository's declared floor, and the macOS job's pin.
+            npm install -g tasks-axi@0.2.6 @earendil-works/pi-coding-agent@1.5.0
+          fi
           tasks-axi --version
-      - name: Install the Pi package for the Pi extension tests
-        run: |
-          set -eu
-          # Pin 1.5.0: 1.5.1 changed an internal pendingBashComponents shape the calm queued-row patch relies on.
-          npm install -g @earendil-works/pi-coding-agent@1.5.0
           npm ls -g --depth 0 @earendil-works/pi-coding-agent
       - name: Run portable parallel shard 1
         run: |
@@ -215,16 +264,41 @@ jobs:
           set -eu
           bin/fm-install-actionlint.sh "$RUNNER_TEMP/fm-ci-tools"
           echo "$RUNNER_TEMP/fm-ci-tools" >> "$GITHUB_PATH"
-      - name: Install tasks-axi
+      # npm tools are cached beside the pinned ShellCheck/actionlint tools, in
+      # their own cache entry keyed on the exact package pins: changing a pin
+      # here misses the cache, so the next run reinstalls and re-saves it. The
+      # install step re-checks the cached versions, so a restored tree can never
+      # supply a version other than the pins below.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/fm-ci-tools/npm
+          key: fm-ci-npm-${{ runner.os }}-${{ runner.arch }}-tasks-axi-0.2.6-pi-coding-agent-1.5.0
+      - name: Install cached npm tools
         run: |
           set -eu
-          npm install -g tasks-axi
+          prefix="$RUNNER_TEMP/fm-ci-tools/npm"
+          # Point npm's global prefix at the cached tree for the rest of the job,
+          # so `npm root -g` and every PATH lookup agree on where they live.
+          export NPM_CONFIG_PREFIX="$prefix"
+          echo "NPM_CONFIG_PREFIX=$prefix" >> "$GITHUB_ENV"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          export PATH="$prefix/bin:$PATH"
+          pin_version() {
+            node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version || "")' "$1" 2>/dev/null
+          }
+          # Keep the installed versions identical to what the pins name: a
+          # version mismatch (a stale tree from another key) reinstalls.
+          if [ "$(pin_version "$prefix/lib/node_modules/tasks-axi/package.json")" = "0.2.6" ] &&
+             [ "$(pin_version "$prefix/lib/node_modules/@earendil-works/pi-coding-agent/package.json")" = "1.5.0" ]; then
+            echo "npm tools restored from cache"
+          else
+            # Pin the Pi package 1.5.0: 1.5.1 changed an internal
+            # pendingBashComponents shape the calm queued-row patch relies on.
+            # Pin tasks-axi 0.2.6: the version the unpinned install resolved,
+            # the repository's declared floor, and the macOS job's pin.
+            npm install -g tasks-axi@0.2.6 @earendil-works/pi-coding-agent@1.5.0
+          fi
           tasks-axi --version
-      - name: Install the Pi package for the Pi extension tests
-        run: |
-          set -eu
-          # Pin 1.5.0: 1.5.1 changed an internal pendingBashComponents shape the calm queued-row patch relies on.
-          npm install -g @earendil-works/pi-coding-agent@1.5.0
           npm ls -g --depth 0 @earendil-works/pi-coding-agent
       - name: Run portable parallel shard 2
         run: |

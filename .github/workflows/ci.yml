@@ -12,6 +12,13 @@ on:
 permissions:
   contents: read
 
+# Single owner of the npm tool pins. The cache key, the restored-version guard,
+# and the install command all read these, so bumping a pin is one edit and can
+# never leave a site on the old value.
+env:
+  TASKS_AXI_PIN: '0.2.6'
+  PI_CODING_AGENT_PIN: '1.5.0'
+
 # Supersession: a new push to the same PR replaces that PR's in-flight CI
 # instead of letting superseded heads keep the full hosted-runner fan-out, and
 # main pushes share one group so only the newest merge's run finishes; it
@@ -114,7 +121,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/fm-ci-tools/npm
-          key: fm-ci-npm-${{ runner.os }}-${{ runner.arch }}-tasks-axi-0.2.6-pi-coding-agent-1.5.0
+          key: fm-ci-npm-${{ runner.os }}-${{ runner.arch }}-tasks-axi-${{ env.TASKS_AXI_PIN }}-pi-coding-agent-${{ env.PI_CODING_AGENT_PIN }}
       - name: Install cached npm tools
         run: |
           set -eu
@@ -130,15 +137,16 @@ jobs:
           }
           # Keep the installed versions identical to what the pins name: a
           # version mismatch (a stale tree from another key) reinstalls.
-          if [ "$(pin_version "$prefix/lib/node_modules/tasks-axi/package.json")" = "0.2.6" ] &&
-             [ "$(pin_version "$prefix/lib/node_modules/@earendil-works/pi-coding-agent/package.json")" = "1.5.0" ]; then
+          if [ "$(pin_version "$prefix/lib/node_modules/tasks-axi/package.json")" = "$TASKS_AXI_PIN" ] &&
+             [ "$(pin_version "$prefix/lib/node_modules/@earendil-works/pi-coding-agent/package.json")" = "$PI_CODING_AGENT_PIN" ]; then
             echo "npm tools restored from cache"
           else
-            # Pin the Pi package 1.5.0: 1.5.1 changed an internal
-            # pendingBashComponents shape the calm queued-row patch relies on.
-            # Pin tasks-axi 0.2.6: the version the unpinned install resolved,
-            # the repository's declared floor, and the macOS job's pin.
-            npm install -g tasks-axi@0.2.6 @earendil-works/pi-coding-agent@1.5.0
+            # Pin the Pi package ($PI_CODING_AGENT_PIN): 1.5.1 changed an
+            # internal pendingBashComponents shape the calm queued-row patch
+            # relies on. Pin tasks-axi ($TASKS_AXI_PIN): the version the
+            # unpinned install resolved, the repository's declared floor, and
+            # the macOS job's pin.
+            npm install -g "tasks-axi@$TASKS_AXI_PIN" "@earendil-works/pi-coding-agent@$PI_CODING_AGENT_PIN"
           fi
           tasks-axi --version
           npm ls -g --depth 0 @earendil-works/pi-coding-agent
@@ -197,7 +205,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/fm-ci-tools/npm
-          key: fm-ci-npm-${{ runner.os }}-${{ runner.arch }}-tasks-axi-0.2.6-pi-coding-agent-1.5.0
+          key: fm-ci-npm-${{ runner.os }}-${{ runner.arch }}-tasks-axi-${{ env.TASKS_AXI_PIN }}-pi-coding-agent-${{ env.PI_CODING_AGENT_PIN }}
       - name: Install cached npm tools
         run: |
           set -eu
@@ -213,15 +221,16 @@ jobs:
           }
           # Keep the installed versions identical to what the pins name: a
           # version mismatch (a stale tree from another key) reinstalls.
-          if [ "$(pin_version "$prefix/lib/node_modules/tasks-axi/package.json")" = "0.2.6" ] &&
-             [ "$(pin_version "$prefix/lib/node_modules/@earendil-works/pi-coding-agent/package.json")" = "1.5.0" ]; then
+          if [ "$(pin_version "$prefix/lib/node_modules/tasks-axi/package.json")" = "$TASKS_AXI_PIN" ] &&
+             [ "$(pin_version "$prefix/lib/node_modules/@earendil-works/pi-coding-agent/package.json")" = "$PI_CODING_AGENT_PIN" ]; then
             echo "npm tools restored from cache"
           else
-            # Pin the Pi package 1.5.0: 1.5.1 changed an internal
-            # pendingBashComponents shape the calm queued-row patch relies on.
-            # Pin tasks-axi 0.2.6: the version the unpinned install resolved,
-            # the repository's declared floor, and the macOS job's pin.
-            npm install -g tasks-axi@0.2.6 @earendil-works/pi-coding-agent@1.5.0
+            # Pin the Pi package ($PI_CODING_AGENT_PIN): 1.5.1 changed an
+            # internal pendingBashComponents shape the calm queued-row patch
+            # relies on. Pin tasks-axi ($TASKS_AXI_PIN): the version the
+            # unpinned install resolved, the repository's declared floor, and
+            # the macOS job's pin.
+            npm install -g "tasks-axi@$TASKS_AXI_PIN" "@earendil-works/pi-coding-agent@$PI_CODING_AGENT_PIN"
           fi
           tasks-axi --version
           npm ls -g --depth 0 @earendil-works/pi-coding-agent
@@ -272,7 +281,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/fm-ci-tools/npm
-          key: fm-ci-npm-${{ runner.os }}-${{ runner.arch }}-tasks-axi-0.2.6-pi-coding-agent-1.5.0
+          key: fm-ci-npm-${{ runner.os }}-${{ runner.arch }}-tasks-axi-${{ env.TASKS_AXI_PIN }}-pi-coding-agent-${{ env.PI_CODING_AGENT_PIN }}
       - name: Install cached npm tools
         run: |
           set -eu
@@ -288,15 +297,16 @@ jobs:
           }
           # Keep the installed versions identical to what the pins name: a
           # version mismatch (a stale tree from another key) reinstalls.
-          if [ "$(pin_version "$prefix/lib/node_modules/tasks-axi/package.json")" = "0.2.6" ] &&
-             [ "$(pin_version "$prefix/lib/node_modules/@earendil-works/pi-coding-agent/package.json")" = "1.5.0" ]; then
+          if [ "$(pin_version "$prefix/lib/node_modules/tasks-axi/package.json")" = "$TASKS_AXI_PIN" ] &&
+             [ "$(pin_version "$prefix/lib/node_modules/@earendil-works/pi-coding-agent/package.json")" = "$PI_CODING_AGENT_PIN" ]; then
             echo "npm tools restored from cache"
           else
-            # Pin the Pi package 1.5.0: 1.5.1 changed an internal
-            # pendingBashComponents shape the calm queued-row patch relies on.
-            # Pin tasks-axi 0.2.6: the version the unpinned install resolved,
-            # the repository's declared floor, and the macOS job's pin.
-            npm install -g tasks-axi@0.2.6 @earendil-works/pi-coding-agent@1.5.0
+            # Pin the Pi package ($PI_CODING_AGENT_PIN): 1.5.1 changed an
+            # internal pendingBashComponents shape the calm queued-row patch
+            # relies on. Pin tasks-axi ($TASKS_AXI_PIN): the version the
+            # unpinned install resolved, the repository's declared floor, and
+            # the macOS job's pin.
+            npm install -g "tasks-axi@$TASKS_AXI_PIN" "@earendil-works/pi-coding-agent@$PI_CODING_AGENT_PIN"
           fi
           tasks-axi --version
           npm ls -g --depth 0 @earendil-works/pi-coding-agent
@@ -699,7 +709,7 @@ jobs:
           [ "$parse_fail" -eq 0 ] || { echo "::error::stock macOS Bash 3.2 parse sweep failed"; exit 1; }
 
           command -v npm >/dev/null || { echo "::error::npm is required to install tasks-axi"; exit 1; }
-          npm install -g tasks-axi@0.2.6 >/dev/null
+          npm install -g "tasks-axi@$TASKS_AXI_PIN" >/dev/null
           PATH="$(npm prefix -g)/bin:$PATH"
           export PATH
           command -v tasks-axi >/dev/null || { echo "::error::tasks-axi is required for the stock Bash regressions"; exit 1; }

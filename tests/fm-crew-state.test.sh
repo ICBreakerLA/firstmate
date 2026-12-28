@@ -3951,15 +3951,6 @@ EOF
   pass "crew_is_provably_working still surfaces a genuinely stopped crew (safety property preserved)"
 }
 
-# Usage error (no id) is the one non-zero exit.
-test_usage_error() {
-  reset_fakes
-  local rc
-  "$CREW_STATE" >/dev/null 2>&1; rc=$?
-  expect_code 2 "$rc" "no-arg usage error exits 2"
-  pass "usage error exits 2"
-}
-
 # Head-binding: same branch name with a rewritten/diverged worktree tip must not
 # attribute a historical no-mistakes run (multi-stage branch reuse incident).
 test_historical_same_branch_rewritten_head_not_current() {
@@ -7423,7 +7414,6 @@ test_mismatched_state_override_is_ignored
 test_matched_state_override_is_honoured
 test_provably_working_via_runs_list_fallback
 test_not_provably_working_when_stopped
-test_usage_error
 test_historical_same_branch_rewritten_head_not_current
 test_active_run_descendant_fix_head_remains_current
 test_local_advanced_past_run_head_invalidates

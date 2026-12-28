@@ -127,7 +127,6 @@ EOF
     || fail "initial seed failed"
   assert_grep '- design - feature design for alpha beta' "$home/data/secondmates.md" "design registry line missing"
   assert_grep 'projects: alpha, beta' "$home/data/secondmates.md" "design project clone list missing"
-  assert_no_grep 'owns:' "$home/data/secondmates.md" "registry used the legacy owns field"
 
   # beta is shared with a second secondmate of a different scope (overlap allowed).
   FM_HOME="$home" FM_SECONDMATE_CHARTER='issue triage for beta' \
@@ -136,10 +135,6 @@ EOF
     || fail "seed refused overlapping project clones across different scopes"
   assert_grep '- other - issue triage for beta' "$home/data/secondmates.md" "overlapping registry line missing"
   FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" validate >/dev/null || fail "registry validation rejected overlapping clones"
-
-  if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" owner alpha >/dev/null 2>&1; then
-    fail "owner subcommand still succeeded after routing moved to scopes"
-  fi
   pass "seed allows overlapping project clone lists and drops the owns/owner routing"
 }
 

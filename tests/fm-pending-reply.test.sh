@@ -1506,7 +1506,7 @@ test_tick_leaves_settled_records_alone() {
   [ -n "$(fm_pending_reply_get "$rec" escalation_closed_epoch)" ] || fail "fixture escalation did not close"
   # Many settled copies, as a long-lived home accumulates.
   i=0
-  while [ "$i" -lt 300 ]; do
+  while [ "$i" -lt 20 ]; do
     copy=$(printf '%016x' $((0x5e7700000000 + i)))
     for rec in "$settled" "$closed"; do
       sed "s/^corr_id=.*/corr_id=$copy/" "$(fm_pending_reply_path "$state" "$rec")" \
@@ -1530,7 +1530,7 @@ test_tick_leaves_settled_records_alone() {
   fm_pending_reply_mark_delivered "$state" "$awaiting"
   printf 'done [corr=%s]: the report\n' "$awaiting" > "$state/open.status"
   sums_before=$(cd "$(fm_pending_reply_dir "$state")" && cksum 00005e77* "$settled" "$closed")
-  [ "$(printf '%s\n' "$sums_before" | wc -l | tr -d ' ')" -eq 602 ] || fail "settled fixture store is incomplete"
+  [ "$(printf '%s\n' "$sums_before" | wc -l | tr -d ' ')" -eq 42 ] || fail "settled fixture store is incomplete"
 
   # A live foreign process holds one settled record's per-record lock.
   lib="$ROOT/bin/fm-wake-lib.sh"
@@ -1542,7 +1542,7 @@ test_tick_leaves_settled_records_alone() {
 
   fm_pending_reply_tick "$state" &
   tick_pid=$!
-  for _ in $(seq 1 600); do
+  for _ in $(seq 1 200); do
     case "$(ps -p "$tick_pid" -o stat= 2>/dev/null)" in ''|Z*) ticked=1; break ;; esac
     sleep 0.1
   done

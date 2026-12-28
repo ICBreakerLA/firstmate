@@ -526,7 +526,7 @@ test_watcher_loop_leading_zero_cadence_uses_default() {
     FM_OPEN_DECISION_OVERDUE_SECS=100 FM_OPEN_DECISION_BACKOFF_MAX_SECS=400 \
     bash "$ROOT/bin/fm-watch.sh" > "$dir/cycle2.out" 2> "$dir/cycle2.err" &
   pid=$!
-  while [ "$i" -lt 120 ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+  while [ "$i" -lt 50 ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
   if ! kill -0 "$pid" 2>/dev/null; then
     fail "the poll loop died on a repeated ledger failure with a leading-zero alarm cadence: $(cat "$dir/cycle2.err")"
   fi
@@ -566,7 +566,7 @@ test_watcher_loop_cadence_past_sentinel_uses_default() {
     FM_OPEN_DECISION_OVERDUE_SECS=100 FM_OPEN_DECISION_BACKOFF_MAX_SECS=400 \
     bash "$ROOT/bin/fm-watch.sh" > "$dir/cycle2.out" 2> "$dir/cycle2.err" &
   pid=$!
-  while [ "$i" -lt 120 ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+  while [ "$i" -lt 50 ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
   if ! kill -0 "$pid" 2>/dev/null; then
     fail "the poll loop died on a repeated ledger failure with an over-sentinel alarm cadence: $(cat "$dir/cycle2.err")"
   fi

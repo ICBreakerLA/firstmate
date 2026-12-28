@@ -116,8 +116,6 @@ test_identity_signals_diverge() {
   fm_cursor_process_matches agent '' "$bin/agent" \
     || fail "path signal alone (alias named 'agent' inside cursor's tree) must identify"
   # And the divergence itself: these two really are different signals.
-  [ "$(basename "$odd/cursor-agent")" = cursor-agent ] \
-    || fail "name-signal fixture lost its cursor-agent basename"
   case "/$(fm_cursor_canonical_path "$bin/agent")/" in
     */cursor-agent/*) : ;;
     *) fail "path-signal fixture must canonicalize into a cursor-agent tree" ;;

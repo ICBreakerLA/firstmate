@@ -20,6 +20,12 @@
 # FM_CI_SKIP_MACOS let a fork skip the push run and the macOS job through a
 # job-level condition, while with neither set every job runs exactly as before.
 #
+# They also hold the changed-path gate: a pull request whose every changed path
+# is inert documentation may skip only the lanes documentation cannot affect,
+# while a push, the full-ci label, an unlisted or unreadable path, and every
+# unrelated label keep the pre-existing behavior, and every skipped lane still
+# publishes a check so the required Full suite verdict stays meaningful.
+#
 # The workflow is parsed as YAML and its concurrency and job-level `if`
 # expressions are resolved against simulated pull_request and push contexts,
 # so the assertions describe what GitHub would do, not how the file happens
@@ -173,7 +179,8 @@ end
 # label (the label an event adds), labels (comma-separated labels on the PR),
 # association, head (head repository), number, run_id, skip_push, skip_macos,
 # needs (success, failure, or cancelled: the needed jobs' results that job
-# conditions and the Full suite verdict read), outcome (how every job that runs
+# conditions and the Full suite verdict read), docs_only (the changes job's
+# pull request classification output), outcome (how every job that runs
 # concludes, read only by published_checks). A push event clears the PR fields,
 # which GitHub leaves empty there. Each resolver prepends this.
 # shellcheck disable=SC2016  # Ruby text, not shell expansions
@@ -183,7 +190,7 @@ def simulated_context(workflow_name, overrides)
     "event" => "pull_request", "action" => "synchronize", "label" => "",
     "labels" => "", "association" => "NONE", "head" => "contributor/firstmate",
     "number" => "108", "run_id" => "900001", "skip_push" => "", "skip_macos" => "",
-    "needs" => "success", "outcome" => "success",
+    "needs" => "success", "outcome" => "success", "docs_only" => "false",
   }
   if overrides.any? { |pair| pair == "event=push" }
     o.merge!("action" => "", "association" => "", "head" => "", "number" => "")
@@ -208,6 +215,7 @@ def simulated_context(workflow_name, overrides)
     "vars.FM_CI_SKIP_MACOS" => o["skip_macos"],
     "needs.status" => o["needs"],
     "needs.*.result" => [o["needs"]],
+    "needs.changes.outputs.docs_only" => o["docs_only"],
     "simulated.outcome" => o["outcome"],
   }
 end
@@ -330,7 +338,7 @@ puts YAML.load_file(ARGV[0]).fetch("jobs").fetch(ARGV[1]).fetch("timeout-minutes
 # Tier membership is the executable inventory of the timeout policy: a new job
 # must join a tier, and a job-level value outside these tiers is exactly the
 # one-off number the policy removed.
-FAST_TIER_JOBS='test-coverage invariants tests-timing-aggregate full-suite'
+FAST_TIER_JOBS='changes test-coverage invariants tests-timing-aggregate full-suite'
 NORMAL_TIER_JOBS='lint tests-portable-parallel-1 tests-portable-parallel-2 tests-portable-serial macos-stock-bash'
 HEAVY_TIER_JOBS='tests-herdr tests-hc'
 
@@ -415,7 +423,7 @@ test_only_the_full_ci_label_joins_the_pr_group() {
   pass "only the full-ci label joins and supersedes the PR's group; other labels cancel nothing"
 }
 
-QUICK_JOBS='test-coverage invariants full-suite'
+QUICK_JOBS='changes test-coverage invariants full-suite'
 
 # DOP-167 direction A: an outside PR without the label runs only the quick
 # checks and the Full suite verdict, which fails naming the label.
@@ -519,7 +527,7 @@ test_unrelated_label_never_masks_an_earlier_failure() {
       case "$expect:$name" in
         all-failed:*) want=failure ;;
         waiting:'Full suite') want=failure ;;
-        waiting:'Test coverage guard'|waiting:'Repo invariants') want=success ;;
+        waiting:'Test coverage guard'|waiting:'Repo invariants'|waiting:'Changed paths') want=success ;;
         waiting:*) want=skipped ;;
       esac
       [ "$conclusion" = "$want" ] \
@@ -785,6 +793,71 @@ RUBY
   pass "CI keeps the 15-minute packing layout, 30-minute caps, lint cache, and warning-only budget check"
 }
 
+# W7: a pull request whose changed paths are all documentation skips exactly
+# the lanes documentation cannot affect - the behavior lanes, lint, macOS, and
+# the timing aggregate that reads their artifacts - while the changes gate, the
+# quick guards, and the Full suite verdict still run. Every skipped lane still
+# publishes a check under its own name, so the required verdict never reads a
+# missing lane as an unrun one, and the verdict treats a skipped need as it
+# treats the existing "Not run for label" skips.
+DOCS_ONLY_KEPT_JOBS='changes test-coverage invariants full-suite'
+
+test_docs_only_prs_skip_only_documentation_independent_lanes() {
+  local actual checks out name
+  actual=$(jobs_running_under head=kunchenguid/firstmate docs_only=true | tr '\n' ' ') \
+    || fail "could not resolve a docs-only PR's jobs"
+  [ "$actual" = "$DOCS_ONLY_KEPT_JOBS " ] \
+    || fail "a docs-only PR must run only $DOCS_ONLY_KEPT_JOBS, ran: $actual"
+  checks=$(published_checks head=kunchenguid/firstmate docs_only=true) \
+    || fail "could not resolve a docs-only PR's published checks"
+  while IFS= read -r name; do
+    printf '%s\n' "$checks" | grep -qxF "$name"$'\t''skipped' \
+      || fail "a docs-only PR must publish $name as skipped, got:"$'\n'"$checks"
+  done <<'CHECKS'
+Lint 1
+Behavior portable serial 1
+Behavior portable parallel 1
+Behavior tests (Herdr)
+Behavior tests (herdr-core)
+Behavior timing aggregate
+Stock macOS Bash snapshot compatibility
+CHECKS
+  while IFS= read -r name; do
+    printf '%s\n' "$checks" | grep -qxF "$name"$'\t''success' \
+      || fail "a docs-only PR must keep publishing $name as success, got:"$'\n'"$checks"
+  done <<'CHECKS'
+Changed paths
+Test coverage guard
+Repo invariants
+Full suite
+CHECKS
+  out=$(run_full_suite_verdict head=kunchenguid/firstmate needs=skipped) \
+    || fail "the Full suite verdict must pass when the skipped lanes report skipped:"$'\n'"$out"
+  pass "a docs-only PR skips only documentation-independent lanes and keeps every check reporting"
+}
+
+# W7 fail-open: push to main and the full-ci label run every lane even for a
+# documentation-only diff, an unlisted or unreadable path (docs_only=false) runs
+# every lane, and an unrelated label still starts no job at all.
+test_docs_only_skip_never_widens_past_a_pull_request_verdict() {
+  local all actual context
+  all=$(workflow_jobs | tr '\n' ' ') || fail "could not list ci.yml jobs"
+  for context in event=push "action=labeled label=full-ci labels=full-ci"; do
+    # shellcheck disable=SC2086  # each context is a deliberate word list
+    actual=$(jobs_running_under $context docs_only=true | tr '\n' ' ') \
+      || fail "could not resolve jobs for $context"
+    [ "$actual" = "$all" ] \
+      || fail "$context must run every lane even when the diff is documentation-only, ran: $actual"
+  done
+  actual=$(jobs_running_under head=kunchenguid/firstmate docs_only=false | tr '\n' ' ') \
+    || fail "could not resolve an unlisted path's jobs"
+  [ "$actual" = "$all" ] || fail "an unlisted or unreadable path must run every lane, ran: $actual"
+  actual=$(jobs_running_under action=labeled label=bug labels=bug docs_only=true | tr '\n' ' ') \
+    || fail "could not resolve unrelated label jobs for a docs-only PR"
+  [ -z "$actual" ] || fail "an unrelated label must still start no job, ran: $actual"
+  pass "push, full-ci, unlisted paths, and unrelated labels never skip through the docs gate"
+}
+
 test_ci_matrices_match_executable_partitions
 test_ci_keeps_the_timecap_safeguards
 test_pr_pushes_supersede_within_one_pr
@@ -799,6 +872,8 @@ test_late_unrelated_label_run_never_masks_a_full_ci_pass
 test_unrelated_label_never_masks_an_earlier_failure
 test_fork_skip_variables_are_opt_in
 test_timing_aggregate_still_runs_after_a_failed_lane
+test_docs_only_prs_skip_only_documentation_independent_lanes
+test_docs_only_skip_never_widens_past_a_pull_request_verdict
 test_every_job_has_a_finite_timeout
 test_every_job_belongs_to_exactly_one_timeout_tier
 test_fast_tier_shares_one_short_tripwire

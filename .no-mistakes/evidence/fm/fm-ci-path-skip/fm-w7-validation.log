@@ -1,0 +1,73 @@
+=== W7 live validation: bin/fm-ci-changes.sh + the ci.yml classify step ===
+worktree: /home/agent/nm/worktrees/4d91f3a15146/01MB0EAP12YCDAP7KF0YTYH4GX
+
+== classify step, current ci.yml ==
+docs-only PR:        docs_only=true
+docs-only, advanced base: docs_only=true
+rename out of code:   docs_only=false
+mixed docs+code:      docs_only=false
+empty diff:           docs_only=false
+push event:           docs_only=false
+unreadable diff:      fatal: ambiguous argument 'deadbeef...f61f1a4119801204d3de6206c120b8d616e7f35a': unknown revision or path not in the working tree.
+Use '--' to separate paths from revisions, like this:
+'git <command> [<revision>...] -- [<file>...]'
+::warning::could not read the pull request diff; running every lane
+docs_only=false
+double-prefixed classifier output: docs_only=false
+failing classifier:   docs_only=false
+unexpected classifier line: docs_only=false
+== classify step, pre-fix aeea6c73 ci.yml (regression baseline) ==
+docs-only PR:        docs_only=docs_only=true
+docs-only, advanced base: docs_only=docs_only=false
+rename out of code:   docs_only=docs_only=true
+== classifier CLI on path lists ==
+docs prose list -> docs_only=true
+docs + code list -> docs_only=false
+excluded docs dir -> docs_only=false
+excluded docs examples -> docs_only=false
+agent memory -> docs_only=false
+workflow -> docs_only=false
+escaping paths -> docs_only=false
+empty list -> docs_only=false
+NUL spaced path -> docs_only=true
+NUL spaced + README -> docs_only=true
+
+=== Deterministic test: tests/fm-ci-changes.test.sh ===
+1..5
+ok - tracked documentation prose is classified documentation-only
+ok - code, test, workflow, skill, and unlisted paths run every lane
+ok - mixed, empty, and blank-only path lists run every lane
+ok - absolute and traversing paths run every lane
+ok - NUL mode classifies paths containing spaces and newlines
+FM_TEST_COMPLETE
+
+=== Coverage guard (round-2 timing fix): bin/fm-test-run.sh --check-coverage ===
+FM_TEST_COVERAGE ok total=386 parallel=27 parallel_max_ms=1686419 parallel_imbalance_ms=504 parallel_unhinted=0 serial=343 serial_shards=19 serial_unhinted=6 serial_max_ms=993232 serial_budget_ms=900000 herdr=16
+
+=== Docs-only fallback: bin/fm-doc-audience-check.sh ===
+fm-doc-audience-check: ok surfaces=168 local_links=1833
+
+=== ci.yml lane-gate semantic evaluation (js-yaml; GitHub Actions is not runnable here) ===
+docs-only PR (owner, no label) -> changes full-suite invariants test-coverage
+docs-only PR with full-ci label -> changes full-suite invariants lint macos-stock-bash test-coverage tests-hc tests-herdr tests-portable-parallel-1 tests-portable-parallel-2 tests-portable-serial tests-timing-aggregate
+docs-only PR from a fork author, no label -> changes full-suite invariants test-coverage
+non-docs PR (owner) -> changes full-suite invariants lint macos-stock-bash test-coverage tests-hc tests-herdr tests-portable-parallel-1 tests-portable-parallel-2 tests-portable-serial tests-timing-aggregate
+push, docs_only=true -> changes full-suite invariants lint macos-stock-bash test-coverage tests-hc tests-herdr tests-portable-parallel-1 tests-portable-parallel-2 tests-portable-serial tests-timing-aggregate
+unrelated label -> 
+docs-only PR with FM_CI_SKIP_MACOS=1 -> changes full-suite invariants test-coverage
+PASS: a docs-only pull request from a write-access author runs only the quick jobs and skips the rest
+PASS: the full-ci label runs every lane even for a docs-only diff
+PASS: a push runs every lane even when docs_only is true
+PASS: docs_only=false runs every lane
+PASS: an unrelated label still starts no job
+PASS: every job reading needs.changes.outputs.docs_only declares needs: changes
+=== Full suite verdict step executed from ci.yml (live bash) ===
+--- FM_CI_FULL=true FM_CI_LANES_FAILED=false
+Full suite passed.
+exit=0
+--- FM_CI_FULL=false FM_CI_LANES_FAILED=false
+::error::The full suite runs on outside pull requests only after a maintainer adds the full-ci label; see CONTRIBUTING.md.
+exit=1
+--- FM_CI_FULL=true FM_CI_LANES_FAILED=true
+::error::A full-suite job failed or was cancelled; see the failed jobs in this run.
+exit=1

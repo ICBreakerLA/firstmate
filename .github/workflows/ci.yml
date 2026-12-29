@@ -92,18 +92,22 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -eu
-          docs_only=false
+          docs_only=docs_only=false
           # Any failure to read the diff, or any non-pull-request event, keeps
           # the fail-open false that runs every lane.
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             mkdir -p "$RUNNER_TEMP/fm-ci"
-            if git diff --name-only -z "$BASE_SHA" "$HEAD_SHA" >"$RUNNER_TEMP/fm-ci/changed.paths"; then
-              docs_only=$(bin/fm-ci-changes.sh --null <"$RUNNER_TEMP/fm-ci/changed.paths") || docs_only=false
+            if git diff --name-only -z --no-renames "$BASE_SHA...$HEAD_SHA" >"$RUNNER_TEMP/fm-ci/changed.paths"; then
+              if classified=$(bin/fm-ci-changes.sh --null <"$RUNNER_TEMP/fm-ci/changed.paths"); then
+                case "$classified" in
+                  docs_only=true|docs_only=false) docs_only=$classified ;;
+                esac
+              fi
             else
               echo "::warning::could not read the pull request diff; running every lane"
             fi
           fi
-          echo "docs_only=$docs_only" >>"$GITHUB_OUTPUT"
+          printf '%s\n' "$docs_only" >>"$GITHUB_OUTPUT"
       - name: Validate documentation when only documentation changed
         if: steps.classify.outputs.docs_only == 'true'
         run: bin/fm-doc-audience-check.sh

@@ -37,9 +37,19 @@ set -u
 
 CI_WORKFLOW="$ROOT/.github/workflows/ci.yml"
 
+TMP_ROOT=$(fm_test_tmproot fm-ci-workflow) || fail "could not create a temp root"
+
 assert_present "$CI_WORKFLOW" ".github/workflows/ci.yml is missing"
 command -v ruby >/dev/null 2>&1 \
   || fail "ruby is required to parse .github/workflows/ci.yml as YAML"
+
+# The changes job's classify step script, read from the workflow so the test
+# below executes what GitHub executes rather than a copy that can drift.
+CLASSIFY_SCRIPT=$(ruby -ryaml -e '
+steps = YAML.load_file(ARGV[0]).fetch("jobs").fetch("changes").fetch("steps")
+step = steps.find { |s| s["id"] == "classify" } or raise "no classify step"
+puts step.fetch("run")
+' "$CI_WORKFLOW") || fail "could not read the changes job's classify step"
 
 # Evaluate the subset of GitHub's expression language that ci.yml uses -
 # string literals, context lookups (including object filters such as
@@ -277,6 +287,18 @@ doc.fetch("jobs").fetch("full-suite").fetch("steps").each do |step|
 end
 ' "$CI_WORKFLOW" "$@") || fail "could not resolve the Full suite steps"
   bash -c "$script" 2>&1
+}
+
+# Execute the changes job's classify step exactly as the runner would, against a
+# fixture repository, and print the $GITHUB_OUTPUT content GitHub would read.
+run_classify_step() {  # <repo> <event> <base> <head>
+  local repo=$1 event=$2 base=$3 head=$4 output
+  output=$(mktemp "$TMP_ROOT/github-output.XXXXXX") || return 1
+  ( cd "$repo" &&
+    GITHUB_EVENT_NAME="$event" BASE_SHA="$base" HEAD_SHA="$head" \
+    RUNNER_TEMP="$TMP_ROOT/runner-temp" GITHUB_OUTPUT="$output" \
+      bash -c "$CLASSIFY_SCRIPT" ) >/dev/null 2>&1 || return 1
+  cat "$output"
 }
 
 # Print the checks one simulated run publishes, one "<name><TAB><conclusion>"
@@ -836,6 +858,74 @@ CHECKS
   pass "a docs-only PR skips only documentation-independent lanes and keeps every check reporting"
 }
 
+# W7 step contract: the classify step executes the real classifier and appends
+# one bare `docs_only=true|docs_only=false` line to $GITHUB_OUTPUT. It must read
+# the pull request merge base (so an advanced base branch cannot contribute its
+# own paths), disable rename detection (so a rename out of code still counts the
+# old path), and fail open for a push, an unreadable diff, a failed classifier,
+# or any classifier output that is not exactly one of those two lines.
+test_classify_step_publishes_a_bare_docs_only_output() {
+  local repo=$TMP_ROOT/classify-repo docs_head base main_head rename_head out
+  mkdir -p "$repo/bin"
+  cp "$ROOT/bin/fm-ci-changes.sh" "$repo/bin/fm-ci-changes.sh"
+  git -C "$repo" init -q -b main || fail "could not init the classify fixture"
+  printf 'seed\n' >"$repo/bin/seed.sh"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=CI -c user.email=ci@example.com commit -qm base
+  base=$(git -C "$repo" rev-parse HEAD)
+
+  git -C "$repo" checkout -q -b docs-only
+  mkdir -p "$repo/docs"
+  printf '# Architecture\n' >"$repo/docs/architecture.md"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=CI -c user.email=ci@example.com commit -qm docs
+  docs_head=$(git -C "$repo" rev-parse HEAD)
+
+  git -C "$repo" checkout -q main
+  printf 'late\n' >"$repo/bin/late.sh"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=CI -c user.email=ci@example.com commit -qm late
+  main_head=$(git -C "$repo" rev-parse HEAD)
+
+  out=$(run_classify_step "$repo" pull_request "$base" "$docs_head") \
+    || fail "the classify step failed on a docs-only pull request"
+  [ "$out" = docs_only=true ] \
+    || fail "a docs-only pull request must emit a bare docs_only=true, got: $out"
+  out=$(run_classify_step "$repo" pull_request "$main_head" "$docs_head") \
+    || fail "the classify step failed on a docs-only pull request with an advanced base"
+  [ "$out" = docs_only=true ] \
+    || fail "an advanced base branch must not contribute its own changed paths, got: $out"
+
+  git -C "$repo" checkout -q -b rename-to-docs "$main_head"
+  mkdir -p "$repo/docs"
+  git -C "$repo" mv bin/seed.sh docs/seed.md
+  git -C "$repo" -c user.name=CI -c user.email=ci@example.com commit -qm rename
+  rename_head=$(git -C "$repo" rev-parse HEAD)
+  out=$(run_classify_step "$repo" pull_request "$main_head" "$rename_head") \
+    || fail "the classify step failed on a rename out of code"
+  [ "$out" = docs_only=false ] \
+    || fail "a rename out of code must count the old path and run every lane, got: $out"
+
+  out=$(run_classify_step "$repo" push "$base" "$docs_head") \
+    || fail "the classify step failed on a push"
+  [ "$out" = docs_only=false ] || fail "a push must emit docs_only=false, got: $out"
+  out=$(run_classify_step "$repo" pull_request deadbeef "$docs_head") \
+    || fail "the classify step failed on an unreadable diff"
+  [ "$out" = docs_only=false ] || fail "an unreadable diff must emit docs_only=false, got: $out"
+
+  printf '#!/usr/bin/env bash\nprintf "docs_only=docs_only=true\\n"\n' >"$repo/bin/fm-ci-changes.sh"
+  out=$(run_classify_step "$repo" pull_request "$base" "$docs_head") \
+    || fail "the classify step failed on an unexpected classifier result"
+  [ "$out" = docs_only=false ] \
+    || fail "an unexpected classifier line must fall back to docs_only=false, got: $out"
+
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$repo/bin/fm-ci-changes.sh"
+  out=$(run_classify_step "$repo" pull_request "$base" "$docs_head") \
+    || fail "the classify step failed on a failing classifier"
+  [ "$out" = docs_only=false ] || fail "a failing classifier must emit docs_only=false, got: $out"
+  pass "the classify step publishes one bare docs_only line and fails open on unreadable or unexpected input"
+}
+
 # W7 fail-open: push to main and the full-ci label run every lane even for a
 # documentation-only diff, an unlisted or unreadable path (docs_only=false) runs
 # every lane, and an unrelated label still starts no job at all.
@@ -874,6 +964,7 @@ test_fork_skip_variables_are_opt_in
 test_timing_aggregate_still_runs_after_a_failed_lane
 test_docs_only_prs_skip_only_documentation_independent_lanes
 test_docs_only_skip_never_widens_past_a_pull_request_verdict
+test_classify_step_publishes_a_bare_docs_only_output
 test_every_job_has_a_finite_timeout
 test_every_job_belongs_to_exactly_one_timeout_tier
 test_fast_tier_shares_one_short_tripwire

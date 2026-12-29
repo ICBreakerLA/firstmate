@@ -2,7 +2,7 @@
 # fm-ci-changes.sh - classify a pull request's changed paths for CI lane skipping.
 #
 # Usage:
-#   git diff --name-only -z <base> <head> | bin/fm-ci-changes.sh --null
+#   git diff --name-only -z --no-renames <base>...<head> | bin/fm-ci-changes.sh --null
 #   printf '%s\n' README.md docs/architecture.md | bin/fm-ci-changes.sh
 #
 # Prints exactly one line, docs_only=true or docs_only=false, ready to append to

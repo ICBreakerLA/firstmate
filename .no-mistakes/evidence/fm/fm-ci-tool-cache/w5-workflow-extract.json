@@ -1,0 +1,39 @@
+{
+  "pins": {
+    "TASKS_AXI_PIN": "0.2.6",
+    "PI_CODING_AGENT_PIN": "1.5.0"
+  },
+  "jobs": {
+    "tests-portable-parallel-1": {
+      "key": "fm-ci-npm-Linux-X64-tasks-axi-0.2.6-pi-coding-agent-1.5.0",
+      "cachePath": "RUNNER_TEMP/fm-ci-tools/npm",
+      "installStepName": "Install cached npm tools",
+      "npmInstallStepCount": 1
+    },
+    "tests-portable-parallel-2": {
+      "key": "fm-ci-npm-Linux-X64-tasks-axi-0.2.6-pi-coding-agent-1.5.0",
+      "cachePath": "RUNNER_TEMP/fm-ci-tools/npm",
+      "installStepName": "Install cached npm tools",
+      "npmInstallStepCount": 1
+    },
+    "tests-portable-serial": {
+      "key": "fm-ci-npm-Linux-X64-tasks-axi-0.2.6-pi-coding-agent-1.5.0",
+      "cachePath": "RUNNER_TEMP/fm-ci-tools/npm",
+      "installStepName": "Install cached npm tools",
+      "npmInstallStepCount": 1
+    }
+  },
+  "keyChecks": {
+    "base": "fm-ci-npm-Linux-X64-tasks-axi-0.2.6-pi-coding-agent-1.5.0",
+    "allJobsShareKey": true,
+    "tasksPinBumpChangesKey": true,
+    "piPinBumpChangesKey": true,
+    "bumpedTasks": "fm-ci-npm-Linux-X64-tasks-axi-9.9.9-pi-coding-agent-1.5.0",
+    "bumpedPi": "fm-ci-npm-Linux-X64-tasks-axi-0.2.6-pi-coding-agent-9.9.9"
+  },
+  "macos": {
+    "step": "Run snapshot consumers with stock Bash",
+    "usesTasksPin": true,
+    "runLine": "npm install -g \"tasks-axi@$TASKS_AXI_PIN\" >/dev/null"
+  }
+}

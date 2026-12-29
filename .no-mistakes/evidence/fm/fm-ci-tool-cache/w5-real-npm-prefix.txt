@@ -1,0 +1,13 @@
+# Real npm offline check of NPM_CONFIG_PREFIX (cache-tree) behavior
+# npm 9.2.0, node v22.22.1; no registry access needed.
+== global install into the workflow's cache prefix ==
+
+added 1 package in 69ms
+npm root -g => /tmp/fm-w5-npm-real.yIfZuB/prefix/lib/node_modules
+package version => 0.2.6
+prefix/bin/tinydep => tinydep 0.2.6
+== later local npm install with NPM_CONFIG_PREFIX still set ==
+
+added 1 package in 79ms
+local dependency landed in app/node_modules
+global prefix not polluted by the local install

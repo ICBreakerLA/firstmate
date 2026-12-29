@@ -1,0 +1,45 @@
+# Evidence: executed the exact 'Install cached npm tools' run body from .github/workflows/ci.yml
+# (identical in tests-portable-parallel-1, -2, and tests-portable-serial; see w5-workflow-extract.json).
+# Pins come from the workflow's top-level env; node is real; npm/tasks-axi are recording
+# stubs because the npm registry returns 403 from this host. This exercises the step's
+# real decision logic, PATH/GITHUB_ENV/GITHUB_PATH writes, and version reads.
+
+== Scenario 1: cache miss (empty prefix) ==
+ok   - step exits 0
+ok   - npm install ran with both exact pins
+ok   - did not claim a cache restore
+ok   - installed tasks-axi version equals pin
+ok   - installed pi version equals pin
+ok   - GITHUB_ENV exports NPM_CONFIG_PREFIX to the cache tree
+ok   - GITHUB_PATH exports the cache tree bin dir
+ok   - tasks-axi --version ran from the install
+ok   - npm ls -g ran
+== Scenario 2: warm cache (matching versions restored) ==
+ok   - step exits 0
+ok   - reported restore from cache
+ok   - no npm install ran
+ok   - versions stay at pins
+== Scenario 3: stale cache (both versions differ) ==
+ok   - step exits 0
+ok   - stale tree rejected, install at pins ran
+ok   - did not claim a cache restore
+ok   - versions corrected to pins
+== Scenario 4: adversarial partial match (tasks matches, pi stale) ==
+ok   - step exits 0
+ok   - one stale package forces the pinned reinstall
+ok   - did not claim a cache restore
+== Scenario 5: adversarial corrupt cache metadata ==
+ok   - corrupt tree does not crash the step
+ok   - corrupt tree forces the pinned reinstall
+== Scenario 6: all three job copies behave identically ==
+ok   - job copy 1 installs the exact pins on a miss
+ok   - job copy 2 installs the exact pins on a miss
+ok   - job copy 3 installs the exact pins on a miss
+== Scenario 7: cache key single-source and pin sensitivity ==
+ok   - all three jobs share one exact key
+ok   - default key carries both pins
+ok   - bumping tasks-axi pin changes the key
+ok   - bumping pi pin changes the key
+ok   - macOS job uses the same tasks-axi pin
+
+RESULT failures=0

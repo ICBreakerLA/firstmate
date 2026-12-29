@@ -1,0 +1,8 @@
+ok - runner and shared helpers isolate host Git config and preserve explicit config and outside commits
+ok - tests/lib.sh clears an inherited launcher environment and honors later exports
+ok - shared helpers and runner keep fixture Git off an inherited repository location
+ok - agent stand-in: a multicall sleep is refused, and the compiled stand-in survives a harness name
+ok - fm_touch_epoch preserves both epochs in the repeated DST hour
+ok - spawn fakebin answers pane path, logs -l payloads, and installs extra tools
+ok - send stubs log typed text and fake ssh records argv with a controllable exit
+ok - spawn-home layout writes harness pin, beat, and brief

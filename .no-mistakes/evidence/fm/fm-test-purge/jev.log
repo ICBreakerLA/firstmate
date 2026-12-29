@@ -1,0 +1,38 @@
+Running Pattern 46 regression tests...
+ok - python syntax clean
+ok - --help works
+ok - json audit schema valid
+fm-jev-mem-guard — 2026-12-29T06:34:45Z
+  • RAM: 10.9% used (3.48 GB available / 3.9 GB total)
+  • Swap: 0.0% used (0.0 GB used / 0.0 GB total)
+  • Status: OK
+  • Recommendation: Memory and swap utilization are within thresholds; the caller should continue unchanged.
+
+  Top 8 RSS Processes:
+    - PID 911 (claude): 291.9 MB
+    - PID 875976 (claude): 165.4 MB
+    - PID 189 (dockerd): 62.1 MB
+    - PID 197 (containerd): 32.5 MB
+    - PID 866 (no-mistakes): 28.3 MB
+    - PID 875947 (no-mistakes): 22.0 MB
+    - PID 876377 (python3): 15.5 MB
+    - PID 873 (no-mistakes): 11.6 MB
+ok - --check exits 0 with pass-forcing thresholds
+fm-jev-mem-guard — 2026-12-29T06:34:45Z
+  • RAM: 10.9% used (3.48 GB available / 3.9 GB total)
+  • Swap: 0.0% used (0.0 GB used / 0.0 GB total)
+  • Status: CRITICAL
+  • Recommendation: Memory or swap utilization is at or above a critical threshold; this host condition can explain worker silence while it holds.
+
+  Top 8 RSS Processes:
+    - PID 911 (claude): 291.9 MB
+    - PID 875976 (claude): 165.4 MB
+    - PID 189 (dockerd): 62.1 MB
+    - PID 197 (containerd): 32.5 MB
+    - PID 866 (no-mistakes): 28.3 MB
+    - PID 875947 (no-mistakes): 22.0 MB
+    - PID 876519 (python3): 15.6 MB
+    - PID 873 (no-mistakes): 11.6 MB
+ok - --check exits 1 with fail-forcing thresholds
+ok - text mode runs cleanly
+ok - all Pattern 46 memory guard tests passed

@@ -1,0 +1,63 @@
+CI dispatch order check: base c83a4b42 -> target 56849de6
+
+Workflow config (js-yaml typed parse of both files):
+  jobs base=11 target=11   same=true   bodies_changed=none (pure reorder)
+
+Definition order, base:
+  1. lint
+  2. test-coverage
+  3. tests-portable-parallel-1
+  4. tests-portable-parallel-2
+  5. tests-portable-serial
+  6. tests-herdr
+  7. tests-hc
+  8. tests-timing-aggregate
+  9. macos-stock-bash
+  10. invariants
+  11. full-suite
+
+Definition order, target:
+  1. tests-portable-serial
+  2. tests-portable-parallel-1
+  3. tests-portable-parallel-2
+  4. tests-herdr
+  5. tests-hc
+  6. lint
+  7. test-coverage
+  8. tests-timing-aggregate
+  9. macos-stock-bash
+  10. invariants
+  11. full-suite
+
+First 20 starting slots (free-plan concurrency cap = 20), base:
+  8x lint
+  1x test-coverage
+  1x tests-portable-parallel-1
+  1x tests-portable-parallel-2
+  9x tests-portable-serial
+First 20 starting slots (cap = 20), target:
+  1x tests-portable-parallel-1
+  19x tests-portable-serial
+
+Starting slots: serial shards  base=9 target=19
+Starting slots: lint parts    base=8 target=0
+
+Queued behind the first 20 slots, base:
+  1x invariants
+  1x macos-stock-bash
+  1x tests-hc
+  1x tests-herdr
+  10x tests-portable-serial
+Queued behind the first 20 slots, target:
+  1x invariants
+  8x lint
+  1x macos-stock-bash
+  1x test-coverage
+  1x tests-hc
+  1x tests-herdr
+  1x tests-portable-parallel-2
+
+Executable contract checks (real repo scripts):
+  bin/fm-test-run.sh --list-lanes | grep -c '^portable-serial-[0-9]*of19$' -> 19 (matches strategy.job-total 19)
+  bin/fm-lint.sh --list-files -> 684 roots; partitions 1..8 union -> 684 roots, exactly once
+  bin/fm-test-run.sh --check-coverage -> exit 0: FM_TEST_COVERAGE ok total=385 parallel=27 parallel_max_ms=1686419 parallel_imbalance_ms=504 parallel_unhinted=0 serial=342 serial_shards=19 serial_unhinted=6 serial_max_ms=993232 serial_budget_ms=900000 herdr=16

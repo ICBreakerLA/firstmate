@@ -544,32 +544,75 @@ list_known_lanes() {
 # isolation proof archive.
 list_proven_isolated() {
   cat <<'EOF'
+tests/fm-abacusai-harness.test.sh
+tests/fm-agy-harness.test.sh
 tests/fm-arm-pretool-check.test.sh
+tests/fm-ask-user-authority.test.sh
 tests/fm-backend-herdr.test.sh
 tests/fm-backend-t3code.test.sh
+tests/fm-backlog-atomicity.test.sh
+tests/fm-bearings-board.test.sh
+tests/fm-bootstrap-network-parallel.test.sh
 tests/fm-brief.test.sh
 tests/fm-captain-hold-lifecycle.test.sh
+tests/fm-captain-hold-teardown.test.sh
 tests/fm-cd-pretool-check.test.sh
+tests/fm-classify-decision-key.test.sh
+tests/fm-classify-status-flood.test.sh
+tests/fm-commandcode-harness.test.sh
 tests/fm-composer-ghost.test.sh
 tests/fm-composer-lib.test.sh
 tests/fm-crew-state.test.sh
+tests/fm-devin-harness.test.sh
+tests/fm-documentation-audiences.test.sh
+tests/fm-dod-lib.test.sh
 tests/fm-ensure-agents-md.test.sh
+tests/fm-fleet-sync.test.sh
+tests/fm-forge-detect.test.sh
+tests/fm-fork-free-helpers.test.sh
+tests/fm-gotmp.test.sh
 tests/fm-grok-harness.test.sh
+tests/fm-harness-adapter-references.test.sh
+tests/fm-harness-precedence.test.sh
 tests/fm-herdr-lab.test.sh
+tests/fm-hermes-harness.test.sh
+tests/fm-host-lint.test.sh
+tests/fm-install-herdr.test.sh
+tests/fm-kimi-harness.test.sh
+tests/fm-kiro-harness.test.sh
+tests/fm-lint-workflows.test.sh
 tests/fm-lint.test.sh
+tests/fm-merge-local.test.sh
+tests/fm-muse-harness.test.sh
+tests/fm-operational-input.test.sh
+tests/fm-output-scan.test.sh
 tests/fm-park.test.sh
 tests/fm-pi-primary-types.test.sh
-tests/fm-pr-merge.test.sh
+tests/fm-polytoken-harness.test.sh
+tests/fm-project-mode.test.sh
+tests/fm-remote-inherit-generation.test.sh
 tests/fm-review-diff.test.sh
+tests/fm-rovo-harness.test.sh
 tests/fm-send-popup-settle.test.sh
 tests/fm-send-settle.test.sh
 tests/fm-send-strict.test.sh
+tests/fm-session-start.test.sh
 tests/fm-spawn-batch.test.sh
+tests/fm-startup-network.test.sh
+tests/fm-subagent-pretool-check.test.sh
 tests/fm-supervision-instructions.test.sh
 tests/fm-t3-mcp.test.sh
+tests/fm-tangle-guard.test.sh
+tests/fm-task-delivery.test.sh
+tests/fm-test-linux.test.sh
 tests/fm-test-run.test.sh
+tests/fm-test-tap-verify.test.sh
+tests/fm-timeout-lib.test.sh
 tests/fm-tmux-submit-busy.test.sh
+tests/fm-trace-context-lib.test.sh
 tests/fm-transition-lib.test.sh
+tests/fm-update.test.sh
+tests/fm-vendor-auth-probe.test.sh
 tests/fm-x-mode.test.sh
 EOF
 }
@@ -782,12 +825,10 @@ portable_serial_weight_for() {
 # not listed runs whole on one shard.
 portable_serial_split_hints() {
   cat <<'EOF'
-tests/fm-backlog-atomicity.test.sh 2
 tests/fm-bearings-snapshot.test.sh 2
 tests/fm-pr-check-security.test.sh 3
 tests/fm-public-followup.test.sh 4
 tests/fm-secondmate-harness.test.sh 2
-tests/fm-session-start.test.sh 3
 tests/fm-spawn-dispatch-profile.test.sh 2
 tests/fm-supervision-host.test.sh 6
 tests/fm-teardown.test.sh 2

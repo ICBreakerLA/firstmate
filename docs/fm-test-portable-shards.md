@@ -22,10 +22,10 @@ A script that skips itself on the portable runner is recorded at that skip durat
 The native-Windows-only `tests/fm-pi-windows-shell-invocation.test.sh` is one of those; measure its real duration through the focused Git Bash runner.
 
 The `tests/fm-ask-freshness.test.sh` serial hint is provisionally 1000 ms, above the slowest of five successful local macOS arm64 `bin/fm-test-run.sh` samples (613-635 ms) on 2026-11-13, until the next CI refresh replaces it with an Ubuntu timing-artifact median.
-The 2026-12-02 `tests/fm-abacusai-harness.test.sh` serial hint of 15000 ms is provisional pending a Linux CI measurement, lowered so the suite packs into the existing 19 serial shards; local runs took about 35000 ms on Linux arm64 and up to 46979 ms on macOS arm64.
+The `tests/fm-abacusai-harness.test.sh` hint is now a portable parallel entry with the 51912 ms hint described under [Parallel lanes](#parallel-lanes).
 The 2026-11-30 `tests/fm-abacusai-signals-live-e2e.test.sh` hint of 345 ms is the slowest of three skipped opt-in runs (328-345 ms) on a macOS arm64 host.
 The 2026-12-29 `tests/fm-ci-changes.test.sh` serial hint of 203 ms is one successful local Linux x86_64 `bin/fm-test-run.sh` sample, provisional until the next CI refresh replaces it with an Ubuntu timing-artifact median.
-Replace all four with Ubuntu timing-artifact maxima at the next CI refresh; they are not whole-shard CI timing evidence.
+Replace the remaining three with Ubuntu timing-artifact maxima at the next CI refresh; they are not whole-shard CI timing evidence.
 
 ## Parallel lanes
 
@@ -40,6 +40,8 @@ The CI cap follows the three-tier timeout policy in [Timeouts](#timeouts) below.
 Its scheduling regressions also check parallel lane order and preserve committed-weight scheduling for other selections.
 These checks do not detect a script outgrowing an existing hint or establish measured job headroom.
 Refresh `tests/fm-test-ci-timings.tsv` whenever the parallel set gains scripts or a member grows materially.
+The 2026-12-29 admission moved 44 `pure-contract-unit` and `session-bootstrap` scripts into the parallel lanes; their committed hints are the slowest of two local Linux x86_64 4-way isolation-proof samples from that date, provisional until the next CI refresh replaces them with portable-lane CI samples.
+The proof runs and the host-prerequisite exclusions are recorded in [fm-test-isolation-proof.md](fm-test-isolation-proof.md).
 
 ## Portable serial remainder
 

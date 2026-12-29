@@ -100,6 +100,41 @@ The backend suite spawns real tasks, and `fm-spawn.sh` creates each task's `/tmp
 - Result: `FM_ISOLATION_SUMMARY total=27 failed=0 concurrency=4 duration_ms=1372646`
 - `tests/fm-park.test.sh` exit 0 (188248 ms).
 
+## 2026-12-29: pure-contract-unit and session-bootstrap serial members admitted
+
+Forty-four scripts from the `pure-contract-unit` and `session-bootstrap` families that had stayed in the portable serial lane joined the proven-isolated set, so they run `--jobs 4` in the portable parallel lanes instead of serially on a dedicated serial runner.
+`pure-contract-unit` already carried a recorded concurrent proof from 2026-08-28 and `session-bootstrap` from 2026-09-03; both covered each family against itself.
+Because the CI parallel jobs do not run the whole proven set as one pool, this admission was proved on each job's exact pool: the two longest-processing-time halves `bin/fm-test-run.sh` assigns to `portable-parallel-1` and `portable-parallel-2`.
+
+- Date: 2026-12-29
+- Command: `bin/fm-test-isolation-proof.sh --lane portable-parallel-1 --jobs 4 --json <path>` and the same with `--lane portable-parallel-2`, with the sandbox's `DISABLE_AUTOUPDATER`, `FM_TASK_ID`, `FM_TASK_INBOX`, `FM_SBX_CHANNEL`, and `FM_SBX_VERIFY_SPOOL` variables cleared because CI does not set them.
+- Host: Linux x86_64, 4 CPUs, Bash 5.3.9, node 22.22.1, tasks-axi 0.2.6. The sandbox image has no GNU `time`, `tasks-axi`, ruby, or npm-registry access; the first two were supplied locally, and the latter two make `fm-test-run.test.sh` and `fm-pi-primary-types.test.sh` fail serially as well as concurrently.
+
+| Lane | Scripts | Run | Summary |
+|---|---:|---|---|
+| `portable-parallel-1` | 35 | 1 | `FM_ISOLATION_SUMMARY total=35 failed=1 concurrency=4 duration_ms=908822` |
+| `portable-parallel-1` | 35 | 2 | `FM_ISOLATION_SUMMARY total=35 failed=1 concurrency=4 duration_ms=911079` |
+| `portable-parallel-2` | 35 | 1 | `FM_ISOLATION_SUMMARY total=35 failed=1 concurrency=4 duration_ms=895563` |
+| `portable-parallel-2` | 35 | 2 | `FM_ISOLATION_SUMMARY total=35 failed=1 concurrency=4 duration_ms=810171` |
+
+The single failure in each lane is a host prerequisite and fails serially on this image:
+`tests/fm-test-run.test.sh` needs ruby, and `tests/fm-pi-primary-types.test.sh` needs the npm registry (`403 Forbidden`).
+Both are pre-existing proven members that pass on CI, so they stay in the proven set and are not concurrency results.
+No admitted script failed or flaked in either lane.
+
+An earlier `portable-parallel-2` attempt was discarded: it overlapped a lane-1 proof left running by an interrupted session, and `tests/fm-lint.test.sh` failed its partition-union assertion in that attempt. The two recorded lane-2 runs above ran with no other proof active and passed it; `tests/fm-lint.test.sh` also passes serially on this image once GNU `time` is supplied.
+
+`tests/fm-pr-merge.test.sh` failed one `portable-parallel-2` run on `github-red: the red check was not named` after passing the other run and earlier concurrent runs, so it left the proven set and returned to the portable serial lane; its committed hint is the conservative parallel sample until the next CI refresh measures it serially.
+
+Scripts left out of the admission after a local proof failed for a host prerequisite rather than contention:
+
+- `tests/fm-bootstrap.test.sh`: a `timeout 5` watcher case did not terminate under four-way load and had to be killed; it stays serial.
+- `tests/fm-calm-claude-mod.test.sh`, `tests/fm-calm-omp-extension.test.sh`, `tests/fm-calm-pi-extension.test.sh`, `tests/fm-omp-harness.test.sh`: the image's node 22 cannot load the `.ts` extension modules these cases import.
+- `tests/fm-cortex-harness.test.sh`: its composer identity-gate fixture did not distinguish the two captures on this image.
+- `tests/fm-gate-refuse.test.sh`: needs real tmux, which the image lacks.
+- `tests/fm-read-repetition.test.sh`: its node ESM assertion cannot run outside a module on this image.
+- `tests/fm-sessionstart-nudge.test.sh`: its Pi continuation case needs the Pi package, which the image cannot install offline.
+
 ## Family concurrency proofs
 
 `bin/fm-test-isolation-proof.sh --pool <family>` runs the same concurrent proof over a whole `bin/fm-test-run.sh` family, for a stateful family that stays serial on CI but can earn bounded local concurrency.

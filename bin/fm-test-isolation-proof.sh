@@ -13,7 +13,7 @@
 # pool instead runs that family's exact membership and inherits its prerequisites.
 #
 # Usage:
-#   fm-test-isolation-proof.sh [--pool <name>] [--jobs N] [--json path] [--list]
+#   fm-test-isolation-proof.sh [--pool <name> | --lane <name>] [--jobs N] [--json path] [--list]
 #   fm-test-isolation-proof.sh --list-exclusions
 #   fm-test-isolation-proof.sh -h | --help
 #
@@ -23,6 +23,9 @@
 #                family that stays serial on CI but may earn bounded local
 #                concurrency. bin/fm-test-run.sh's list_concurrent_safe_families
 #                records which families passed.
+#   --lane NAME  candidate pool: a bin/fm-test-run.sh portable lane
+#                (portable-parallel-1 or portable-parallel-2), to prove the
+#                exact mixed pool a CI parallel job runs.
 #   --jobs N     max concurrent workers (default: 4; min 1)
 #   --json path  write a pool-scoped machine-readable proof artifact after the
 #                run; fm_test_run_jobs_enabled is true only for a successful
@@ -62,6 +65,7 @@ JSON_PATH=
 LIST_ONLY=0
 LIST_EXCLUSIONS=0
 POOL=portable
+LANE=
 
 usage() {
   awk '
@@ -168,32 +172,75 @@ exclusion_reason() {
 # path requires a new audit and proof archive.
 list_parallel_candidates() {
   cat <<'EOF'
+tests/fm-abacusai-harness.test.sh
+tests/fm-agy-harness.test.sh
 tests/fm-arm-pretool-check.test.sh
+tests/fm-ask-user-authority.test.sh
 tests/fm-backend-herdr.test.sh
 tests/fm-backend-t3code.test.sh
+tests/fm-backlog-atomicity.test.sh
+tests/fm-bearings-board.test.sh
+tests/fm-bootstrap-network-parallel.test.sh
 tests/fm-brief.test.sh
 tests/fm-captain-hold-lifecycle.test.sh
+tests/fm-captain-hold-teardown.test.sh
 tests/fm-cd-pretool-check.test.sh
+tests/fm-classify-decision-key.test.sh
+tests/fm-classify-status-flood.test.sh
+tests/fm-commandcode-harness.test.sh
 tests/fm-composer-ghost.test.sh
 tests/fm-composer-lib.test.sh
 tests/fm-crew-state.test.sh
+tests/fm-devin-harness.test.sh
+tests/fm-documentation-audiences.test.sh
+tests/fm-dod-lib.test.sh
 tests/fm-ensure-agents-md.test.sh
+tests/fm-fleet-sync.test.sh
+tests/fm-forge-detect.test.sh
+tests/fm-fork-free-helpers.test.sh
+tests/fm-gotmp.test.sh
 tests/fm-grok-harness.test.sh
+tests/fm-harness-adapter-references.test.sh
+tests/fm-harness-precedence.test.sh
 tests/fm-herdr-lab.test.sh
+tests/fm-hermes-harness.test.sh
+tests/fm-host-lint.test.sh
+tests/fm-install-herdr.test.sh
+tests/fm-kimi-harness.test.sh
+tests/fm-kiro-harness.test.sh
+tests/fm-lint-workflows.test.sh
 tests/fm-lint.test.sh
+tests/fm-merge-local.test.sh
+tests/fm-muse-harness.test.sh
+tests/fm-operational-input.test.sh
+tests/fm-output-scan.test.sh
 tests/fm-park.test.sh
 tests/fm-pi-primary-types.test.sh
-tests/fm-pr-merge.test.sh
+tests/fm-polytoken-harness.test.sh
+tests/fm-project-mode.test.sh
+tests/fm-remote-inherit-generation.test.sh
 tests/fm-review-diff.test.sh
+tests/fm-rovo-harness.test.sh
 tests/fm-send-popup-settle.test.sh
 tests/fm-send-settle.test.sh
 tests/fm-send-strict.test.sh
+tests/fm-session-start.test.sh
 tests/fm-spawn-batch.test.sh
+tests/fm-startup-network.test.sh
+tests/fm-subagent-pretool-check.test.sh
 tests/fm-supervision-instructions.test.sh
 tests/fm-t3-mcp.test.sh
+tests/fm-tangle-guard.test.sh
+tests/fm-task-delivery.test.sh
+tests/fm-test-linux.test.sh
 tests/fm-test-run.test.sh
+tests/fm-test-tap-verify.test.sh
+tests/fm-timeout-lib.test.sh
 tests/fm-tmux-submit-busy.test.sh
+tests/fm-trace-context-lib.test.sh
 tests/fm-transition-lib.test.sh
+tests/fm-update.test.sh
+tests/fm-vendor-auth-probe.test.sh
 tests/fm-x-mode.test.sh
 EOF
 }
@@ -318,6 +365,15 @@ while [ "$#" -gt 0 ]; do
       POOL=${1#--pool=}
       shift
       ;;
+    --lane)
+      [ "$#" -gt 1 ] || die "--lane requires a name (portable-parallel-1 or portable-parallel-2)"
+      LANE=$2
+      shift 2
+      ;;
+    --lane=*)
+      LANE=${1#--lane=}
+      shift
+      ;;
     --list)
       LIST_ONLY=1
       shift
@@ -344,6 +400,13 @@ case "$JOBS" in
 esac
 [ "$JOBS" -ge 1 ] || die "--jobs must be >= 1"
 
+if [ -n "$LANE" ] && [ "$POOL" != portable ]; then
+  die "use --pool or --lane, not both"
+fi
+if [ -n "$LANE" ]; then
+  POOL=$LANE
+fi
+
 if [ "$LIST_EXCLUSIONS" -eq 1 ]; then
   list_exclusions_for_report
   exit 0
@@ -355,6 +418,13 @@ fi
 # families passed. Membership stays empirical: a family that fails here is not
 # admitted, and this harness never retries a failure into green.
 pool_candidates() {
+  if [ -n "$LANE" ]; then
+    case "$LIST_ONLY" in
+      1) "$ROOT/bin/fm-test-run.sh" --list --lane "$LANE" ;;
+      *) "$ROOT/bin/fm-test-run.sh" --list-scheduled --lane "$LANE" ;;
+    esac
+    return
+  fi
   case "$POOL:$LIST_ONLY" in
     portable:1)
       list_parallel_candidates

@@ -7,8 +7,10 @@
 # a fake uname that selects the platform under test. The holders are real
 # non-platform processes (jq blocked on a fifo) whose environment carries the
 # birth markers bin/fm-remote-herdr-owner-lib.sh reads, so the Aqua-versus-SSH
-# verdict is exercised for real. Nothing here touches the runner's own launch
-# agents, login session, or herdr server.
+# verdict is exercised for real. sleep is deliberately left unshimmed: the
+# doctor's bounded waits must observe real elapsed time, or a no-op sleep turns
+# a background server launch into a race. Nothing here touches the runner's
+# own launch agents, login session, or herdr server.
 set -u
 
 # shellcheck source=tests/lib.sh
@@ -346,11 +348,6 @@ SH
 exit 0
 SH
   chmod +x "$CASE_BIN/uname" "$CASE_BIN/launchctl" "$CASE_BIN/dscl" "$CASE_BIN/tasks-axi" "$CASE_BIN/treehouse" "$CASE_BIN/claude"
-  cat > "$CASE_BIN/sleep" <<'SH'
-#!/usr/bin/env bash
-exit 0
-SH
-  chmod +x "$CASE_BIN/sleep"
 }
 
 # doctor [args...] -> runs the real doctor against the current fixture,
@@ -1234,7 +1231,7 @@ pass "--fix creates only owned version-manager wrappers and never clobbers an op
 new_case Linux with-herdr no-gui
 CASE_REMOTE_JOB_ACTIVE=
 CASE_PLATFORM_OVERRIDE=Linux
-rm -f "$CASE_BIN/sleep" "$CASE_BIN/uname"
+rm -f "$CASE_BIN/uname"
 mkdir -p "$CASE_HOME/.local/bin"
 for tool in herdr tasks-axi treehouse claude; do
   ln -s "$CASE_BIN/$tool" "$CASE_HOME/.local/bin/$tool"

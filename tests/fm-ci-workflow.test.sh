@@ -20,6 +20,12 @@
 # FM_CI_SKIP_MACOS let a fork skip the push run and the macOS job through a
 # job-level condition, while with neither set every job runs exactly as before.
 #
+# They also hold the changed-path gate: a pull request whose every changed path
+# is inert documentation may skip only the lanes documentation cannot affect,
+# while a push, the full-ci label, an unlisted or unreadable path, and every
+# unrelated label keep the pre-existing behavior, and every skipped lane still
+# publishes a check so the required Full suite verdict stays meaningful.
+#
 # The workflow is parsed as YAML and its concurrency and job-level `if`
 # expressions are resolved against simulated pull_request and push contexts,
 # so the assertions describe what GitHub would do, not how the file happens
@@ -31,9 +37,19 @@ set -u
 
 CI_WORKFLOW="$ROOT/.github/workflows/ci.yml"
 
+TMP_ROOT=$(fm_test_tmproot fm-ci-workflow) || fail "could not create a temp root"
+
 assert_present "$CI_WORKFLOW" ".github/workflows/ci.yml is missing"
 command -v ruby >/dev/null 2>&1 \
   || fail "ruby is required to parse .github/workflows/ci.yml as YAML"
+
+# The changes job's classify step script, read from the workflow so the test
+# below executes what GitHub executes rather than a copy that can drift.
+CLASSIFY_SCRIPT=$(ruby -ryaml -e '
+steps = YAML.load_file(ARGV[0]).fetch("jobs").fetch("changes").fetch("steps")
+step = steps.find { |s| s["id"] == "classify" } or raise "no classify step"
+puts step.fetch("run")
+' "$CI_WORKFLOW") || fail "could not read the changes job's classify step"
 
 # Evaluate the subset of GitHub's expression language that ci.yml uses -
 # string literals, context lookups (including object filters such as
@@ -173,7 +189,8 @@ end
 # label (the label an event adds), labels (comma-separated labels on the PR),
 # association, head (head repository), number, run_id, skip_push, skip_macos,
 # needs (success, failure, or cancelled: the needed jobs' results that job
-# conditions and the Full suite verdict read), outcome (how every job that runs
+# conditions and the Full suite verdict read), docs_only (the changes job's
+# pull request classification output), outcome (how every job that runs
 # concludes, read only by published_checks). A push event clears the PR fields,
 # which GitHub leaves empty there. Each resolver prepends this.
 # shellcheck disable=SC2016  # Ruby text, not shell expansions
@@ -183,7 +200,7 @@ def simulated_context(workflow_name, overrides)
     "event" => "pull_request", "action" => "synchronize", "label" => "",
     "labels" => "", "association" => "NONE", "head" => "contributor/firstmate",
     "number" => "108", "run_id" => "900001", "skip_push" => "", "skip_macos" => "",
-    "needs" => "success", "outcome" => "success",
+    "needs" => "success", "outcome" => "success", "docs_only" => "false",
   }
   if overrides.any? { |pair| pair == "event=push" }
     o.merge!("action" => "", "association" => "", "head" => "", "number" => "")
@@ -208,6 +225,7 @@ def simulated_context(workflow_name, overrides)
     "vars.FM_CI_SKIP_MACOS" => o["skip_macos"],
     "needs.status" => o["needs"],
     "needs.*.result" => [o["needs"]],
+    "needs.changes.outputs.docs_only" => o["docs_only"],
     "simulated.outcome" => o["outcome"],
   }
 end
@@ -271,6 +289,18 @@ end
   bash -c "$script" 2>&1
 }
 
+# Execute the changes job's classify step exactly as the runner would, against a
+# fixture repository, and print the $GITHUB_OUTPUT content GitHub would read.
+run_classify_step() {  # <repo> <event> <base> <head>
+  local repo=$1 event=$2 base=$3 head=$4 output
+  output=$(mktemp "$TMP_ROOT/github-output.XXXXXX") || return 1
+  ( cd "$repo" &&
+    GITHUB_EVENT_NAME="$event" BASE_SHA="$base" HEAD_SHA="$head" \
+    RUNNER_TEMP="$TMP_ROOT/runner-temp" GITHUB_OUTPUT="$output" \
+      bash -c "$CLASSIFY_SCRIPT" ) >/dev/null 2>&1 || return 1
+  cat "$output"
+}
+
 # Print the checks one simulated run publishes, one "<name><TAB><conclusion>"
 # per line: GitHub publishes a check for every job, running or skipped, so a
 # skipped job still appears with conclusion skipped. Matrix jobs are expanded
@@ -330,7 +360,7 @@ puts YAML.load_file(ARGV[0]).fetch("jobs").fetch(ARGV[1]).fetch("timeout-minutes
 # Tier membership is the executable inventory of the timeout policy: a new job
 # must join a tier, and a job-level value outside these tiers is exactly the
 # one-off number the policy removed.
-FAST_TIER_JOBS='test-coverage invariants tests-timing-aggregate full-suite'
+FAST_TIER_JOBS='changes test-coverage invariants tests-timing-aggregate full-suite'
 NORMAL_TIER_JOBS='lint tests-portable-parallel-1 tests-portable-parallel-2 tests-portable-serial macos-stock-bash'
 HEAVY_TIER_JOBS='tests-herdr tests-hc'
 
@@ -415,7 +445,7 @@ test_only_the_full_ci_label_joins_the_pr_group() {
   pass "only the full-ci label joins and supersedes the PR's group; other labels cancel nothing"
 }
 
-QUICK_JOBS='test-coverage invariants full-suite'
+QUICK_JOBS='changes test-coverage invariants full-suite'
 
 # DOP-167 direction A: an outside PR without the label runs only the quick
 # checks and the Full suite verdict, which fails naming the label.
@@ -519,7 +549,7 @@ test_unrelated_label_never_masks_an_earlier_failure() {
       case "$expect:$name" in
         all-failed:*) want=failure ;;
         waiting:'Full suite') want=failure ;;
-        waiting:'Test coverage guard'|waiting:'Repo invariants') want=success ;;
+        waiting:'Test coverage guard'|waiting:'Repo invariants'|waiting:'Changed paths') want=success ;;
         waiting:*) want=skipped ;;
       esac
       [ "$conclusion" = "$want" ] \
@@ -785,6 +815,139 @@ RUBY
   pass "CI keeps the 15-minute packing layout, 30-minute caps, lint cache, and warning-only budget check"
 }
 
+# W7: a pull request whose changed paths are all documentation skips exactly
+# the lanes documentation cannot affect - the behavior lanes, lint, macOS, and
+# the timing aggregate that reads their artifacts - while the changes gate, the
+# quick guards, and the Full suite verdict still run. Every skipped lane still
+# publishes a check under its own name, so the required verdict never reads a
+# missing lane as an unrun one, and the verdict treats a skipped need as it
+# treats the existing "Not run for label" skips.
+DOCS_ONLY_KEPT_JOBS='changes test-coverage invariants full-suite'
+
+test_docs_only_prs_skip_only_documentation_independent_lanes() {
+  local actual checks out name
+  actual=$(jobs_running_under head=kunchenguid/firstmate docs_only=true | tr '\n' ' ') \
+    || fail "could not resolve a docs-only PR's jobs"
+  [ "$actual" = "$DOCS_ONLY_KEPT_JOBS " ] \
+    || fail "a docs-only PR must run only $DOCS_ONLY_KEPT_JOBS, ran: $actual"
+  checks=$(published_checks head=kunchenguid/firstmate docs_only=true) \
+    || fail "could not resolve a docs-only PR's published checks"
+  while IFS= read -r name; do
+    printf '%s\n' "$checks" | grep -qxF "$name"$'\t''skipped' \
+      || fail "a docs-only PR must publish $name as skipped, got:"$'\n'"$checks"
+  done <<'CHECKS'
+Lint 1
+Behavior portable serial 1
+Behavior portable parallel 1
+Behavior tests (Herdr)
+Behavior tests (herdr-core)
+Behavior timing aggregate
+Stock macOS Bash snapshot compatibility
+CHECKS
+  while IFS= read -r name; do
+    printf '%s\n' "$checks" | grep -qxF "$name"$'\t''success' \
+      || fail "a docs-only PR must keep publishing $name as success, got:"$'\n'"$checks"
+  done <<'CHECKS'
+Changed paths
+Test coverage guard
+Repo invariants
+Full suite
+CHECKS
+  out=$(run_full_suite_verdict head=kunchenguid/firstmate needs=skipped) \
+    || fail "the Full suite verdict must pass when the skipped lanes report skipped:"$'\n'"$out"
+  pass "a docs-only PR skips only documentation-independent lanes and keeps every check reporting"
+}
+
+# W7 step contract: the classify step executes the real classifier and appends
+# one bare `docs_only=true|docs_only=false` line to $GITHUB_OUTPUT. It must read
+# the pull request merge base (so an advanced base branch cannot contribute its
+# own paths), disable rename detection (so a rename out of code still counts the
+# old path), and fail open for a push, an unreadable diff, a failed classifier,
+# or any classifier output that is not exactly one of those two lines.
+test_classify_step_publishes_a_bare_docs_only_output() {
+  local repo=$TMP_ROOT/classify-repo docs_head base main_head rename_head out
+  mkdir -p "$repo/bin"
+  cp "$ROOT/bin/fm-ci-changes.sh" "$repo/bin/fm-ci-changes.sh"
+  git -C "$repo" init -q -b main || fail "could not init the classify fixture"
+  printf 'seed\n' >"$repo/bin/seed.sh"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=CI -c user.email=ci@example.com commit -qm base
+  base=$(git -C "$repo" rev-parse HEAD)
+
+  git -C "$repo" checkout -q -b docs-only
+  mkdir -p "$repo/docs"
+  printf '# Architecture\n' >"$repo/docs/architecture.md"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=CI -c user.email=ci@example.com commit -qm docs
+  docs_head=$(git -C "$repo" rev-parse HEAD)
+
+  git -C "$repo" checkout -q main
+  printf 'late\n' >"$repo/bin/late.sh"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=CI -c user.email=ci@example.com commit -qm late
+  main_head=$(git -C "$repo" rev-parse HEAD)
+
+  out=$(run_classify_step "$repo" pull_request "$base" "$docs_head") \
+    || fail "the classify step failed on a docs-only pull request"
+  [ "$out" = docs_only=true ] \
+    || fail "a docs-only pull request must emit a bare docs_only=true, got: $out"
+  out=$(run_classify_step "$repo" pull_request "$main_head" "$docs_head") \
+    || fail "the classify step failed on a docs-only pull request with an advanced base"
+  [ "$out" = docs_only=true ] \
+    || fail "an advanced base branch must not contribute its own changed paths, got: $out"
+
+  git -C "$repo" checkout -q -b rename-to-docs "$main_head"
+  mkdir -p "$repo/docs"
+  git -C "$repo" mv bin/seed.sh docs/seed.md
+  git -C "$repo" -c user.name=CI -c user.email=ci@example.com commit -qm rename
+  rename_head=$(git -C "$repo" rev-parse HEAD)
+  out=$(run_classify_step "$repo" pull_request "$main_head" "$rename_head") \
+    || fail "the classify step failed on a rename out of code"
+  [ "$out" = docs_only=false ] \
+    || fail "a rename out of code must count the old path and run every lane, got: $out"
+
+  out=$(run_classify_step "$repo" push "$base" "$docs_head") \
+    || fail "the classify step failed on a push"
+  [ "$out" = docs_only=false ] || fail "a push must emit docs_only=false, got: $out"
+  out=$(run_classify_step "$repo" pull_request deadbeef "$docs_head") \
+    || fail "the classify step failed on an unreadable diff"
+  [ "$out" = docs_only=false ] || fail "an unreadable diff must emit docs_only=false, got: $out"
+
+  printf '#!/usr/bin/env bash\nprintf "docs_only=docs_only=true\\n"\n' >"$repo/bin/fm-ci-changes.sh"
+  out=$(run_classify_step "$repo" pull_request "$base" "$docs_head") \
+    || fail "the classify step failed on an unexpected classifier result"
+  [ "$out" = docs_only=false ] \
+    || fail "an unexpected classifier line must fall back to docs_only=false, got: $out"
+
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$repo/bin/fm-ci-changes.sh"
+  out=$(run_classify_step "$repo" pull_request "$base" "$docs_head") \
+    || fail "the classify step failed on a failing classifier"
+  [ "$out" = docs_only=false ] || fail "a failing classifier must emit docs_only=false, got: $out"
+  pass "the classify step publishes one bare docs_only line and fails open on unreadable or unexpected input"
+}
+
+# W7 fail-open: push to main and the full-ci label run every lane even for a
+# documentation-only diff, an unlisted or unreadable path (docs_only=false) runs
+# every lane, and an unrelated label still starts no job at all.
+test_docs_only_skip_never_widens_past_a_pull_request_verdict() {
+  local all actual context
+  all=$(workflow_jobs | tr '\n' ' ') || fail "could not list ci.yml jobs"
+  for context in event=push "action=labeled label=full-ci labels=full-ci"; do
+    # shellcheck disable=SC2086  # each context is a deliberate word list
+    actual=$(jobs_running_under $context docs_only=true | tr '\n' ' ') \
+      || fail "could not resolve jobs for $context"
+    [ "$actual" = "$all" ] \
+      || fail "$context must run every lane even when the diff is documentation-only, ran: $actual"
+  done
+  actual=$(jobs_running_under head=kunchenguid/firstmate docs_only=false | tr '\n' ' ') \
+    || fail "could not resolve an unlisted path's jobs"
+  [ "$actual" = "$all" ] || fail "an unlisted or unreadable path must run every lane, ran: $actual"
+  actual=$(jobs_running_under action=labeled label=bug labels=bug docs_only=true | tr '\n' ' ') \
+    || fail "could not resolve unrelated label jobs for a docs-only PR"
+  [ -z "$actual" ] || fail "an unrelated label must still start no job, ran: $actual"
+  pass "push, full-ci, unlisted paths, and unrelated labels never skip through the docs gate"
+}
+
 test_ci_matrices_match_executable_partitions
 test_ci_keeps_the_timecap_safeguards
 test_pr_pushes_supersede_within_one_pr
@@ -799,6 +962,9 @@ test_late_unrelated_label_run_never_masks_a_full_ci_pass
 test_unrelated_label_never_masks_an_earlier_failure
 test_fork_skip_variables_are_opt_in
 test_timing_aggregate_still_runs_after_a_failed_lane
+test_docs_only_prs_skip_only_documentation_independent_lanes
+test_docs_only_skip_never_widens_past_a_pull_request_verdict
+test_classify_step_publishes_a_bare_docs_only_output
 test_every_job_has_a_finite_timeout
 test_every_job_belongs_to_exactly_one_timeout_tier
 test_fast_tier_shares_one_short_tripwire

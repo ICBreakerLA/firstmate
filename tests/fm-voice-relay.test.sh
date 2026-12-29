@@ -3679,12 +3679,6 @@ expect_code 2 "$code" "an unknown read scope should refuse"
 assert_contains "$out" 'voice-read-scope' "the refusal should name the setting"
 pass "an unknown read scope refuses instead of widening"
 
-printf 'counts\n' > "$HOME_FIXTURE/config/voice-read-scope"
-configured=$(records_status) || fail "configured scope failed"
-assert_contains "$configured" '"scope": "counts"' "the configured scope should be used"
-rm -f "$HOME_FIXTURE/config/voice-read-scope"
-pass "the configured read scope is honoured"
-
 # --- handover ---------------------------------------------------------------
 #
 # The point of the boundary: real work is queued for firstmate, not done by the

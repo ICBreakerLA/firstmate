@@ -8,11 +8,8 @@ GUARD_PY="$SCRIPT_DIR/../bin/fm-jev-mem-guard.py"
 
 echo "Running Pattern 46 regression tests..."
 
-# 1. ShellCheck
-shellcheck "$GUARD_SH"
-echo "ok - shellcheck clean"
-
-# 2. Python syntax check
+# Python syntax check: bin/fm-lint.sh and CI cover the shell file, but nothing
+# else compiles this Python script, so its parse check stays here.
 python3 -m py_compile "$GUARD_PY"
 echo "ok - python syntax clean"
 

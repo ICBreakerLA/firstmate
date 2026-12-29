@@ -469,8 +469,8 @@ test_propagate_lib() {
   [ -f "$dest/trace-context" ] || fail "trace-context not propagated by the default inheritable set"
 
   # 2. idempotent: an unchanged re-run does not churn the mtime
+  touch -t 202001010000 "$dest/crew-harness"
   m1=$(date -r "$dest/crew-harness" +%s 2>/dev/null || stat -c %Y "$dest/crew-harness")
-  sleep 1
   stdout="$d/unchanged.out"
   stderr="$d/unchanged.err"
   propagate_inheritable_config "$src" "$dest" >"$stdout" 2>"$stderr"

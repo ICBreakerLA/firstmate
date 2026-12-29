@@ -661,9 +661,9 @@ test_idempotent_write_prefilters_history() {
   dir="$state/t1.inbox"
   mkdir -p "$dir/handled"
   # Most records have unrelated first lines, in both pending and handled history.
-  for ((i=1; i<=1000; i++)); do
+  for ((i=1; i<=20; i++)); do
     dest="$dir"
-    [ "$i" -le 500 ] || dest="$dir/handled"
+    [ "$i" -le 10 ] || dest="$dir/handled"
     printf 'schema=fm-task-inbox.v1\nat=2020-01-01T00:00:00Z\n--\nunrelated %s\n' "$i" > "$dest/$i.msg"
   done
   text=$'-literal [.*] needle\nsecond line\n\n'

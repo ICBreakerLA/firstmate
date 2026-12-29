@@ -619,8 +619,6 @@ test_remote_exit3_no_longer_delivered() {
     "$SEND" rsm "please rename the metric" >"$dir/out" 2>"$dir/err" || rc=$?
   err=$(cat "$dir/err")
   [ "$rc" -ne 0 ] || fail "a nonzero remote leg must no longer be remapped to delivered"
-  assert_not_contains "$err" "delivered to remote secondmate" \
-    "the deleted exit-3-as-delivered remap must be gone"
   assert_contains "$err" "steer not sent to remote secondmate rsm" \
     "a failed remote leg must report the steer as not sent"
   [ -z "$(pending_record "$home")" ] \

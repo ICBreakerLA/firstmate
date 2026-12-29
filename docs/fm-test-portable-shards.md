@@ -24,7 +24,8 @@ The native-Windows-only `tests/fm-pi-windows-shell-invocation.test.sh` is one of
 The `tests/fm-ask-freshness.test.sh` serial hint is provisionally 1000 ms, above the slowest of five successful local macOS arm64 `bin/fm-test-run.sh` samples (613-635 ms) on 2026-11-13, until the next CI refresh replaces it with an Ubuntu timing-artifact median.
 The 2026-12-02 `tests/fm-abacusai-harness.test.sh` serial hint of 15000 ms is provisional pending a Linux CI measurement, lowered so the suite packs into the existing 19 serial shards; local runs took about 35000 ms on Linux arm64 and up to 46979 ms on macOS arm64.
 The 2026-11-30 `tests/fm-abacusai-signals-live-e2e.test.sh` hint of 345 ms is the slowest of three skipped opt-in runs (328-345 ms) on a macOS arm64 host.
-Replace all three with Ubuntu timing-artifact maxima at the next CI refresh; they are not whole-shard CI timing evidence.
+The 2026-12-29 `tests/fm-ci-changes.test.sh` serial hint of 203 ms is one successful local Linux x86_64 `bin/fm-test-run.sh` sample, provisional until the next CI refresh replaces it with an Ubuntu timing-artifact median.
+Replace all four with Ubuntu timing-artifact maxima at the next CI refresh; they are not whole-shard CI timing evidence.
 
 ## Parallel lanes
 
